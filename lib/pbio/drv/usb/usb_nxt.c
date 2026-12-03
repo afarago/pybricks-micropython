@@ -18,7 +18,11 @@
 #include <stdint.h>
 #include <string.h>
 
-#include <pbdrv/usb.h>
+#include <pbio/serial.h>
+
+#include <pbdrv/adc.h>
+#include <pbdrv/clock.h>
+#include <pbdrv/hardware.h>
 
 #include <pbio/os.h>
 #include <pbio/util.h>
@@ -32,7 +36,9 @@
 
 #include <lego/usb.h>
 
-#include "usb.h"
+#include <pbdrv/usb.h>
+
+#include "../adc/adc_nxt.h"
 
 #include "usb_ch9.h"
 #include "usb_common_desc.h"
@@ -45,6 +51,14 @@
 #define EP_BULK_OUT 1   /* CDC data, host to hub. */
 #define EP_BULK_IN  2   /* CDC data, hub to host. */
 #define EP_NOTIF    3   /* CDC notification (interrupt IN), never used. */
+
+/* The AT91 has no unique device ID of its own, so the Bluetooth address is
+ * used as the serial number, rendered as this many hex digits. */
+#define PBDRV_USB_NXT_SERIAL_NUMBER_SIZE 12
+
+/* How long to wait for the Bluetooth chip to report its address before
+ * enumerating with an all-zero serial number anyway. */
+#define PBDRV_USB_NXT_ADDRESS_TIMEOUT 10000
 
 /* Maximum data packet sizes. Endpoint 0 is a special case (control endpoint). */
 #define MAX_EP0_SIZE 8
@@ -210,7 +224,7 @@ static const pbdrv_usb_nxt_conf_t pbdrv_usb_nxt_full_config = {
 typedef struct PBDRV_PACKED {
     uint8_t bLength;
     uint8_t bDescriptorType;
-    uint16_t wString[6 * 3]; // 6 hex bytes separated by ':' and ending in 0.
+    uint16_t wString[PBDRV_USB_NXT_SERIAL_NUMBER_SIZE];
 } pbdrv_usb_serial_number_desc_t;
 
 static pbdrv_usb_serial_number_desc_t pbdrv_usb_str_desc_serial;
@@ -250,27 +264,43 @@ static uint8_t pbdrv_usb_nxt_current_config;
 static uint8_t *pbdrv_usb_nxt_tx_data[PBDRV_USB_NXT_N_ENDPOINTS];
 static uint32_t pbdrv_usb_nxt_tx_len[PBDRV_USB_NXT_N_ENDPOINTS];
 
-/* The flags in the UDP_CSR register are a little strange: writing to
- * them does not instantly change their value. Their value will change
- * to reflect the write when the USB controller has taken the change
- * into account. The driver must wait until the controller
- * acknowledges changes to CSR.
- *
- * These helpers set/clear CSR flags, and then loop waiting for the
- * controller to synchronize
+/* Whether the transfer in progress has to end with an explicit zero-length
+ * packet. Decided once per transfer by the caller, since it depends on how
+ * much the host asked for, which the per-packet code no longer knows. */
+static bool pbdrv_usb_nxt_tx_zlp[PBDRV_USB_NXT_N_ENDPOINTS];
+
+/* CSR flags that the controller sets and software clears by writing zero.
+ * Writing one to them has no effect, so a read-modify-write of CSR must OR
+ * them all in. Otherwise a flag the controller raises between the read and
+ * the write is written back as zero and silently cleared, losing the packet
+ * or completion it stood for.
  */
+#define CSR_NO_EFFECT_1_ALL (AT91C_UDP_TXCOMP | AT91C_UDP_RX_DATA_BK0 | \
+    AT91C_UDP_RXSETUP | AT91C_UDP_ISOERROR | AT91C_UDP_RX_DATA_BK1)
+
+/* A CSR write takes effect only once it has crossed into the USB clock
+ * domain. The datasheet (doc6175, UDP_CSR) says to wait 3 UDPCK and 3 MCK
+ * cycles (125 ns) instead of polling for the new value. The controller may
+ * already have changed it back (e.g. TXPKTRDY once the packet is sent).
+ */
+#define PBDRV_USB_NXT_CSR_SYNC_NS 150
+
+static void pbdrv_usb_nxt_csr_write(uint8_t endpoint, uint32_t csr) {
+    AT91C_UDP_CSR[endpoint] = csr;
+    nx_systick_wait_ns(PBDRV_USB_NXT_CSR_SYNC_NS);
+}
+
 static void pbdrv_usb_nxt_csr_clear_flag(uint8_t endpoint, uint32_t flags) {
-    AT91C_UDP_CSR[endpoint] &= ~(flags);
-    while (AT91C_UDP_CSR[endpoint] & (flags)) {
-        ;
-    }
+    uint32_t csr = AT91C_UDP_CSR[endpoint];
+    csr |= CSR_NO_EFFECT_1_ALL;
+    csr &= ~(flags);
+    pbdrv_usb_nxt_csr_write(endpoint, csr);
 }
 
 static void pbdrv_usb_nxt_csr_set_flag(uint8_t endpoint, uint32_t flags) {
-    AT91C_UDP_CSR[endpoint] |= (flags);
-    while ((AT91C_UDP_CSR[endpoint] & (flags)) != (flags)) {
-        ;
-    }
+    uint32_t csr = AT91C_UDP_CSR[endpoint];
+    csr |= CSR_NO_EFFECT_1_ALL | (flags);
+    pbdrv_usb_nxt_csr_write(endpoint, csr);
 }
 
 /* Starts sending data to the host. If the data cannot fit into a
@@ -279,36 +309,32 @@ static void pbdrv_usb_nxt_csr_set_flag(uint8_t endpoint, uint32_t flags) {
  */
 static void pbdrv_usb_nxt_write_data(int endpoint, const void *ptr_, uint32_t length) {
     const uint8_t *ptr = ptr_;
-    uint32_t packet_size;
 
     if (endpoint != EP_CONTROL && endpoint != EP_BULK_IN) {
         return;
     }
 
-    if (endpoint == EP_CONTROL) {
-        packet_size = MIN(MAX_EP0_SIZE, length);
-    } else {
-        packet_size = MIN(MAX_SND_SIZE, length);
-    }
+    uint32_t max_packet_size = endpoint == EP_CONTROL ? MAX_EP0_SIZE : MAX_SND_SIZE;
+    uint32_t packet_size = MIN(max_packet_size, length);
 
     /* If there is more data than can fit in a single packet, queue the
      * rest up.
      */
     if (length > packet_size) {
-        length -= packet_size;
         pbdrv_usb_nxt_tx_data[endpoint] = (uint8_t *)(ptr + packet_size);
-        pbdrv_usb_nxt_tx_len[endpoint] = length;
-    } else {
-        if (length == packet_size && endpoint == EP_CONTROL) {
-            // If we are sending data to the control pipe, we must terminate the
-            // data with a ZLP. In order to do so, we set the data pointer to
-            // non-NULL but the length to 0. We do not want to send ZLPs on the
-            // CDC data pipe.
-            pbdrv_usb_nxt_tx_data[endpoint] = (uint8_t *)(ptr);
-        } else {
-            pbdrv_usb_nxt_tx_data[endpoint] = NULL;
-        }
+        pbdrv_usb_nxt_tx_len[endpoint] = length - packet_size;
+    } else if (pbdrv_usb_nxt_tx_zlp[endpoint] && packet_size == max_packet_size) {
+        /* This last packet fills the endpoint exactly, so by itself it does
+         * not tell the host the transfer is over. Queue the zero-length
+         * packet that does, encoded as a non-NULL pointer with zero length.
+         */
+        pbdrv_usb_nxt_tx_data[endpoint] = (uint8_t *)(ptr);
         pbdrv_usb_nxt_tx_len[endpoint] = 0;
+        pbdrv_usb_nxt_tx_zlp[endpoint] = false;
+    } else {
+        pbdrv_usb_nxt_tx_data[endpoint] = NULL;
+        pbdrv_usb_nxt_tx_len[endpoint] = 0;
+        pbdrv_usb_nxt_tx_zlp[endpoint] = false;
     }
 
     /* Push a packet into the USB FIFO, and tell the controller to send. */
@@ -323,6 +349,16 @@ static void pbdrv_usb_nxt_write_data(int endpoint, const void *ptr_, uint32_t le
 
 static uint8_t pbdrv_usb_rx_buf[MAX_RCV_SIZE];
 static volatile uint32_t pbdrv_usb_rx_len;
+static uint32_t pbdrv_usb_rx_pos;
+
+/*
+ * The bulk OUT endpoint has ping-pong (dual bank) attributes, so the host can
+ * land a second packet in the other bank while the first is still unread. The
+ * controller sets one flag per bank, and each must be acknowledged separately,
+ * in the order the packets arrived. Clearing both at once acknowledges a bank
+ * that was never read and throws its packet away.
+ */
+static uint32_t pbdrv_usb_rx_bank;
 
 /*
  * Read one data packet from the USB controller.
@@ -337,16 +373,23 @@ static void pbdrv_usb_rx_update(int endpoint) {
         return;
     }
 
-    pbdrv_usb_rx_len = (AT91C_UDP_CSR[endpoint] & AT91C_UDP_RXBYTECNT) >> 16;
+    uint32_t len = (AT91C_UDP_CSR[endpoint] & AT91C_UDP_RXBYTECNT) >> 16;
 
     // Read all available bytes.
-    for (uint16_t i = 0; i < pbdrv_usb_rx_len; i++) {
+    for (uint32_t i = 0; i < len; i++) {
         pbdrv_usb_rx_buf[i] = AT91C_UDP_FDR[EP_BULK_OUT];
     }
 
-    // REVISIT: We could switch between RX banks to keep receiving data while
-    // we process it. At the moment, the higher level code does not use this.
-    pbdrv_usb_nxt_csr_clear_flag(endpoint, AT91C_UDP_RX_DATA_BK0 | AT91C_UDP_RX_DATA_BK1);
+    // Only now is the buffer valid to read from the process.
+    pbdrv_usb_rx_len = len;
+
+    // Hand this bank back to the controller and expect the next packet in the
+    // other one. If it is already full, the endpoint interrupt stays asserted
+    // and fires again as soon as this handler returns, by which time the
+    // buffer is busy, so it is masked rather than read.
+    pbdrv_usb_nxt_csr_clear_flag(endpoint, pbdrv_usb_rx_bank);
+    pbdrv_usb_rx_bank = pbdrv_usb_rx_bank == AT91C_UDP_RX_DATA_BK0 ?
+        AT91C_UDP_RX_DATA_BK1 : AT91C_UDP_RX_DATA_BK0;
 }
 
 /* On the endpoint 0: A stall is USB's way of sending
@@ -361,7 +404,21 @@ static void pbdrv_usb_nxt_send_stall(int endpoint) {
 
 /* During setup, we need to send packets with null data. */
 static void pbdrv_usb_nxt_send_null(void) {
-    pbdrv_usb_nxt_write_data(0, NULL, 0);
+    pbdrv_usb_nxt_tx_zlp[EP_CONTROL] = false;
+    pbdrv_usb_nxt_write_data(EP_CONTROL, NULL, 0);
+}
+
+/* Sends the data stage of a control read, bounded by what the host asked for.
+ * The host knows the stage is over when it has received the requested length
+ * or a packet shorter than the endpoint size. Giving it less than it asked
+ * for therefore needs a short packet, and when the data happens to be an
+ * exact multiple of the endpoint size, that has to be an explicit
+ * zero-length one.
+ */
+static void pbdrv_usb_nxt_write_control_data(const void *ptr, uint32_t length, uint16_t requested) {
+    length = MIN(length, requested);
+    pbdrv_usb_nxt_tx_zlp[EP_CONTROL] = length < requested && length % MAX_EP0_SIZE == 0;
+    pbdrv_usb_nxt_write_data(EP_CONTROL, ptr, length);
 }
 
 static void pbdrv_usb_handle_std_request(pbdrv_usb_setup_packet_t *packet) {
@@ -386,7 +443,7 @@ static void pbdrv_usb_handle_std_request(pbdrv_usb_setup_packet_t *packet) {
                 response = 0;
             }
 
-            pbdrv_usb_nxt_write_data(EP_CONTROL, &response, 2);
+            pbdrv_usb_nxt_write_control_data(&response, sizeof(response), packet->wLength);
         }
         break;
 
@@ -426,14 +483,14 @@ static void pbdrv_usb_handle_std_request(pbdrv_usb_setup_packet_t *packet) {
             switch (packet->wValue >> 8) {
                 case DESC_TYPE_DEVICE: /* Device descriptor */
                     size = sizeof(pbdrv_usb_nxt_device_descriptor);
-                    pbdrv_usb_nxt_write_data(EP_CONTROL, &pbdrv_usb_nxt_device_descriptor,
-                        MIN(size, packet->wLength));
+                    pbdrv_usb_nxt_write_control_data(&pbdrv_usb_nxt_device_descriptor,
+                        size, packet->wLength);
                     break;
 
                 case DESC_TYPE_CONFIGURATION: /* Configuration descriptor */
                     size = sizeof(pbdrv_usb_nxt_full_config);
-                    pbdrv_usb_nxt_write_data(EP_CONTROL, &pbdrv_usb_nxt_full_config,
-                        MIN(size, packet->wLength));
+                    pbdrv_usb_nxt_write_control_data(&pbdrv_usb_nxt_full_config,
+                        size, packet->wLength);
                     break;
 
                 case DESC_TYPE_STRING: /* String or language info. */
@@ -446,12 +503,14 @@ static void pbdrv_usb_handle_std_request(pbdrv_usb_setup_packet_t *packet) {
                             break;
                         case STRING_DESC_MFG:
                             desc = &pbdrv_usb_str_desc_mfg;
-                            size = sizeof(pbdrv_usb_str_desc_mfg.s);
+                            size = pbdrv_usb_str_desc_mfg.s.bLength;
                             break;
-                        case STRING_DESC_PRODUCT:
-                            desc = &pbdrv_usb_str_desc_prod;
-                            size = sizeof(pbdrv_usb_str_desc_prod.s);
+                        case STRING_DESC_PRODUCT: {
+                            const pbdrv_usb_str_prod_union_t *prod_desc = pbdrv_usb_get_str_desc_prod();
+                            desc = prod_desc;
+                            size = prod_desc->s.bLength;
                             break;
+                        }
                         case STRING_DESC_SERIAL:
                             desc = &pbdrv_usb_str_desc_serial;
                             size = sizeof(pbdrv_usb_str_desc_serial);
@@ -459,7 +518,7 @@ static void pbdrv_usb_handle_std_request(pbdrv_usb_setup_packet_t *packet) {
                     }
 
                     if (desc) {
-                        pbdrv_usb_nxt_write_data(EP_CONTROL, desc, MIN(size, packet->wLength));
+                        pbdrv_usb_nxt_write_control_data(desc, size, packet->wLength);
                     } else {
                         pbdrv_usb_nxt_send_stall(EP_CONTROL);
                     }
@@ -473,7 +532,8 @@ static void pbdrv_usb_handle_std_request(pbdrv_usb_setup_packet_t *packet) {
 
         case GET_CONFIGURATION:
             /* The host wants to know the ID of the current configuration. */
-            pbdrv_usb_nxt_write_data(EP_CONTROL, &pbdrv_usb_nxt_current_config, 1);
+            pbdrv_usb_nxt_write_control_data(&pbdrv_usb_nxt_current_config,
+                sizeof(pbdrv_usb_nxt_current_config), packet->wLength);
             break;
 
         case SET_CONFIGURATION:
@@ -488,20 +548,10 @@ static void pbdrv_usb_handle_std_request(pbdrv_usb_setup_packet_t *packet) {
                 (AT91C_UDP_CONFG | AT91C_UDP_FADDEN) :AT91C_UDP_FADDEN;
 
             /* Enable the CDC data and notification endpoints. */
-            AT91C_UDP_CSR[EP_BULK_OUT] = AT91C_UDP_EPEDS | AT91C_UDP_EPTYPE_BULK_OUT;
-            while (AT91C_UDP_CSR[EP_BULK_OUT] != (AT91C_UDP_EPEDS | AT91C_UDP_EPTYPE_BULK_OUT)) {
-                ;
-            }
-
-            AT91C_UDP_CSR[EP_BULK_IN] = AT91C_UDP_EPEDS | AT91C_UDP_EPTYPE_BULK_IN;
-            while (AT91C_UDP_CSR[EP_BULK_IN] != (AT91C_UDP_EPEDS | AT91C_UDP_EPTYPE_BULK_IN)) {
-                ;
-            }
-
-            AT91C_UDP_CSR[EP_NOTIF] = AT91C_UDP_EPEDS | AT91C_UDP_EPTYPE_INT_IN;
-            while (AT91C_UDP_CSR[EP_NOTIF] != (AT91C_UDP_EPEDS | AT91C_UDP_EPTYPE_INT_IN)) {
-                ;
-            }
+            pbdrv_usb_rx_bank = AT91C_UDP_RX_DATA_BK0;
+            pbdrv_usb_nxt_csr_write(EP_BULK_OUT, AT91C_UDP_EPEDS | AT91C_UDP_EPTYPE_BULK_OUT);
+            pbdrv_usb_nxt_csr_write(EP_BULK_IN, AT91C_UDP_EPEDS | AT91C_UDP_EPTYPE_BULK_IN);
+            pbdrv_usb_nxt_csr_write(EP_NOTIF, AT91C_UDP_EPEDS | AT91C_UDP_EPTYPE_INT_IN);
 
             pbdrv_usb_nxt_configured = packet->wValue > 0;
             break;
@@ -529,15 +579,15 @@ static void pbdrv_usb_nxt_handle_class_request(pbdrv_usb_setup_packet_t *packet)
             break;
 
         case USB_CDC_REQ_GET_LINE_CODING:
-            pbdrv_usb_nxt_write_data(EP_CONTROL, pbdrv_usb_nxt_line_coding,
-                MIN(sizeof(pbdrv_usb_nxt_line_coding), packet->wLength));
+            pbdrv_usb_nxt_write_control_data(pbdrv_usb_nxt_line_coding,
+                sizeof(pbdrv_usb_nxt_line_coding), packet->wLength);
             break;
 
         case USB_CDC_REQ_SET_CONTROL_LINE_STATE:
             // DTR asserted means a host app opened the serial port. This is
             // the USB analog of a BLE host subscribing to notifications, and
             // is how we detect connect/disconnect.
-            pbdrv_usb_on_dtr_changed(
+            pbio_serial_port_changed(PBSYS_HOST_TRANSPORT_TYPE_USB,
                 (packet->wValue & USB_CDC_CONTROL_LINE_STATE_DTR) != 0);
             pbdrv_usb_nxt_send_null();
             break;
@@ -560,8 +610,15 @@ static void pbdrv_usb_nxt_manage_setup_packet(void) {
     packet.wIndex = (AT91C_UDP_FDR[EP_CONTROL] & 0xFF) | (AT91C_UDP_FDR[EP_CONTROL] << 8);
     packet.wLength = (AT91C_UDP_FDR[EP_CONTROL] & 0xFF) | (AT91C_UDP_FDR[EP_CONTROL] << 8);
 
+    /* DIR selects which way the data stage of this control transfer goes, and
+     * has to be settled before RXSETUP is acknowledged. It persists, so a
+     * host-to-device request must clear what a preceding device-to-host one
+     * set, or its OUT data stage is not accepted.
+     */
     if ((packet.bmRequestType & BM_REQ_DIR_MASK) == BM_REQ_DIR_D2H) {
-        pbdrv_usb_nxt_csr_set_flag(EP_CONTROL, AT91C_UDP_DIR); /* TODO: contradicts atmel doc p475 */
+        pbdrv_usb_nxt_csr_set_flag(EP_CONTROL, AT91C_UDP_DIR);
+    } else {
+        pbdrv_usb_nxt_csr_clear_flag(EP_CONTROL, AT91C_UDP_DIR);
     }
 
     pbdrv_usb_nxt_csr_clear_flag(EP_CONTROL, AT91C_UDP_RXSETUP);
@@ -605,15 +662,16 @@ static void pbdrv_usb_nxt_isr(void) {
         *AT91C_UDP_RSTEP = ~0;
         *AT91C_UDP_RSTEP = 0;
 
-        /* Reset internal state. */
+        /* Reset internal state. The emptied bulk OUT FIFO will deliver the
+         * next packet in bank 0 again, and anything still held for the
+         * process belongs to a connection that no longer exists. */
         pbdrv_usb_nxt_current_config = 0;
+        pbdrv_usb_rx_bank = AT91C_UDP_RX_DATA_BK0;
+        pbdrv_usb_rx_pos = 0;
+        pbdrv_usb_rx_len = 0;
 
         /* Reset EP0 to a basic control endpoint. */
-        /* TODO: The while is ugly. Fix it. */
-        AT91C_UDP_CSR[0] = AT91C_UDP_EPEDS | AT91C_UDP_EPTYPE_CTRL;
-        while (AT91C_UDP_CSR[0] != (AT91C_UDP_EPEDS | AT91C_UDP_EPTYPE_CTRL)) {
-            ;
-        }
+        pbdrv_usb_nxt_csr_write(EP_CONTROL, AT91C_UDP_EPEDS | AT91C_UDP_EPTYPE_CTRL);
 
         /* Enable interrupt handling for all three endpoints, as well as
          * suspend/resume.
@@ -651,8 +709,14 @@ static void pbdrv_usb_nxt_isr(void) {
         isr &= ~AT91C_UDP_RXRSM;
     }
 
+    /* Skip endpoints whose interrupt is masked (e.g. the bulk OUT endpoint
+     * while a received packet waits for the process), which UDP_ISR still
+     * reports. These can repeatedly sidetrack handling of a real interrupt,
+     * causing a hang.
+     */
+    uint32_t pending = isr & *AT91C_UDP_IMR;
     for (endpoint = 0; endpoint < PBDRV_USB_NXT_N_ENDPOINTS; endpoint++) {
-        if (isr & (1 << endpoint)) {
+        if (pending & (1 << endpoint)) {
             break;
         }
     }
@@ -697,11 +761,15 @@ static void pbdrv_usb_nxt_isr(void) {
         if (csr & AT91C_UDP_RX_DATA_BK0
             || csr & AT91C_UDP_RX_DATA_BK1) {
 
-            if (endpoint == EP_BULK_OUT) {
-                AT91C_UDP_CSR[EP_BULK_OUT] &= ~AT91C_UDP_EPEDS;
-                while (AT91C_UDP_CSR[EP_BULK_OUT] & AT91C_UDP_EPEDS) {
-                    ;
-                }
+            if (endpoint == EP_BULK_OUT && pbdrv_usb_rx_len) {
+                // The process has not drained the previous packet yet, so
+                // there is nowhere to put this one. Leave the bank flag set
+                // and mask the endpoint interrupt, which would otherwise
+                // re-assert forever. The controller NAKs further OUT packets
+                // once both banks are full, which is how the host is told to
+                // wait. pbdrv_usb_rx_read() unmasks again.
+                *AT91C_UDP_IDR = AT91C_UDP_EPINT1;
+                return;
             }
 
             pbdrv_usb_rx_update(endpoint);
@@ -712,13 +780,26 @@ static void pbdrv_usb_nxt_isr(void) {
 
         if (csr & AT91C_UDP_TXCOMP) {
 
-            /* so first we will reset this flag */
+            /* If this transfer has more packets, queue the next one before
+             * acknowledging. TXCOMP must be cleared only after TXPKTRDY has
+             * been set again, or the controller can drop the new packet and
+             * never raise TXCOMP for it, hanging the transfer.
+             */
+            if (pbdrv_usb_nxt_tx_data[endpoint] != NULL) {
+                pbdrv_usb_nxt_write_data(endpoint, pbdrv_usb_nxt_tx_data[endpoint],
+                    pbdrv_usb_nxt_tx_len[endpoint]);
+                pbdrv_usb_nxt_csr_clear_flag(endpoint, AT91C_UDP_TXCOMP);
+                return;
+            }
+
+            /* Nothing left to send: the host has acknowledged all of it. */
             pbdrv_usb_nxt_csr_clear_flag(endpoint, AT91C_UDP_TXCOMP);
 
             if (pbdrv_usb_nxt_new_device_address > 0) {
                 /* the previous message received was SET_ADDR */
                 /* now that the computer ACK our send_null(), we can
-                 * set this address for real */
+                 * set this address for real. The status stage must be
+                 * complete and TXCOMP cleared before this, which it now is. */
 
                 /* we set the specified usb address in the controller */
                 *AT91C_UDP_FADDR = AT91C_UDP_FEN | pbdrv_usb_nxt_new_device_address;
@@ -727,17 +808,10 @@ static void pbdrv_usb_nxt_isr(void) {
                 pbdrv_usb_nxt_new_device_address = 0;
             }
 
-            /* and we will send the following data */
-            if (pbdrv_usb_nxt_tx_data[endpoint] != NULL) {
-                pbdrv_usb_nxt_write_data(endpoint, pbdrv_usb_nxt_tx_data[endpoint],
-                    pbdrv_usb_nxt_tx_len[endpoint]);
-            } else {
-                /* then it means that we sent all the data and the host has acknowledged it */
-                if (endpoint == EP_BULK_IN) {
-                    pbdrv_usb_nxt_transmitting = false;
-                }
-                pbio_os_request_poll();
+            if (endpoint == EP_BULK_IN) {
+                pbdrv_usb_nxt_transmitting = false;
             }
+            pbio_os_request_poll();
             return;
         }
 
@@ -750,25 +824,18 @@ static void pbdrv_usb_nxt_isr(void) {
     }
 }
 
+/** Set on soft power-off, so that a late start-up does not undo the deinit. */
+static bool pbdrv_usb_nxt_closing;
+
 void pbdrv_usb_nxt_deinit(void) {
     nx_aic_disable(AT91C_ID_UDP);
 
     *AT91C_PIOA_PER = (1 << 16);
     *AT91C_PIOA_OER = (1 << 16);
     *AT91C_PIOA_SODR = (1 << 16);
-    nx_systick_wait_ms(200);
 }
 
-void pbdrv_usb_init_device(void) {
-
-    extern char bluetooth_address_string[PBIO_ARRAY_SIZE(pbdrv_usb_str_desc_serial.wString)];
-    for (uint8_t i = 0; i < PBIO_ARRAY_SIZE(pbdrv_usb_str_desc_serial.wString); i++) {
-        pbdrv_usb_str_desc_serial.wString[i] = bluetooth_address_string[i];
-    }
-    pbdrv_usb_str_desc_serial.bLength = sizeof(pbdrv_usb_str_desc_serial);
-    pbdrv_usb_str_desc_serial.bDescriptorType = DESC_TYPE_STRING;
-
-    pbdrv_usb_nxt_deinit();
+static void pbdrv_usb_nxt_hw_init(void) {
 
     pbdrv_usb_nxt_configured = false;
     pbdrv_usb_nxt_transmitting = false;
@@ -778,8 +845,11 @@ void pbdrv_usb_init_device(void) {
     for (int i = 0; i < PBDRV_USB_NXT_N_ENDPOINTS; i++) {
         pbdrv_usb_nxt_tx_data[i] = NULL;
         pbdrv_usb_nxt_tx_len[i] = 0;
+        pbdrv_usb_nxt_tx_zlp[i] = false;
     }
     pbdrv_usb_rx_len = 0;
+    pbdrv_usb_rx_pos = 0;
+    pbdrv_usb_rx_bank = AT91C_UDP_RX_DATA_BK0;
 
     uint32_t state = nx_interrupts_disable();
 
@@ -819,15 +889,73 @@ void pbdrv_usb_init_device(void) {
     *AT91C_PIOA_CODR = (1 << 16);
 }
 
-void pbdrv_usb_deinit_device(void) {
+static pbio_os_process_t pbdrv_usb_nxt_process;
+
+static pbio_error_t pbdrv_usb_nxt_process_thread(pbio_os_state_t *state, void *context) {
+
+    static pbio_os_timer_t timer;
+    static const uint8_t *addr;
+
+    PBIO_OS_ASYNC_BEGIN(state);
+
+    pbdrv_usb_nxt_deinit();
+
+    // The address comes from the Bluetooth chip, so it takes a moment to
+    // become known. Falls back to an all-zero address if that chip never
+    // comes up, so that USB works even then.
+    static const uint8_t no_addr[PBDRV_HARDWARE_MAC_ADDRESS_SIZE] = { 0 };
+    pbio_os_timer_set(&timer, PBDRV_USB_NXT_ADDRESS_TIMEOUT);
+    PBIO_OS_AWAIT_UNTIL(state, (addr = pbdrv_hardware_get_mac_address()) || pbio_os_timer_is_expired(&timer));
+    if (!addr) {
+        addr = no_addr;
+    }
+
+    for (uint8_t i = 0; i < PBDRV_HARDWARE_MAC_ADDRESS_SIZE; i++) {
+        pbdrv_usb_str_desc_serial.wString[2 * i] = "0123456789ABCDEF"[addr[i] >> 4];
+        pbdrv_usb_str_desc_serial.wString[2 * i + 1] = "0123456789ABCDEF"[addr[i] & 0xF];
+    }
+    pbdrv_usb_str_desc_serial.bLength = sizeof(pbdrv_usb_str_desc_serial);
+    pbdrv_usb_str_desc_serial.bDescriptorType = DESC_TYPE_STRING;
+
+    // Waits for the bluetooth address or a minimal settling time, whichever is longer.
+    PBIO_OS_AWAIT_UNTIL(state, pbio_util_time_has_passed(pbdrv_clock_get_ms(), timer.start + 200));
+
+    // Shutdown can happen during the waits above, in which case the hardware
+    // has already been deinitialized and must stay that way.
+    if (pbdrv_usb_nxt_closing) {
+        return PBIO_ERROR_CANCELED;
+    }
+
+    // This ends with enabling the pull up, so the host does not see the device
+    // before its descriptors are complete.
+    pbdrv_usb_nxt_hw_init();
+
+    PBIO_OS_ASYNC_END(PBIO_SUCCESS);
+}
+
+void pbdrv_usb_init(void) {
+    pbio_os_process_start(&pbdrv_usb_nxt_process, pbdrv_usb_nxt_process_thread, NULL);
+}
+
+void pbdrv_usb_deinit(void) {
+    pbdrv_usb_nxt_closing = true;
     pbdrv_usb_nxt_deinit();
 }
 
 pbio_error_t pbdrv_usb_wait_until_configured(pbio_os_state_t *state) {
-    return pbdrv_usb_nxt_configured ? PBIO_SUCCESS : PBIO_ERROR_AGAIN;
+    return pbdrv_usb_is_ready() ? PBIO_SUCCESS : PBIO_ERROR_AGAIN;
 }
 
 bool pbdrv_usb_is_ready(void) {
+
+    // The UDP has no disconnect interrupt, so this line, which is pin 1 of the
+    // USB port, is the only way to notice that the cable was pulled. Without
+    // it the configured flag would stay set until the next bus reset.
+    uint16_t adc;
+    if (pbdrv_adc_get_ch(PBDRV_ADC_NXT_CH_USB, &adc) != PBIO_SUCCESS || adc < 512) {
+        pbdrv_usb_nxt_configured = false;
+    }
+
     return pbdrv_usb_nxt_configured;
 }
 
@@ -835,7 +963,7 @@ pbdrv_usb_bcd_t pbdrv_usb_get_bcd(void) {
     return PBDRV_USB_BCD_NONE;
 }
 
-pbio_error_t pbdrv_usb_tx_chunk(pbio_os_state_t *state, const uint8_t *data, uint32_t size) {
+pbio_error_t pbdrv_usb_tx_message(pbio_os_state_t *state, const uint8_t *data, uint32_t size) {
 
     static pbio_os_timer_t timer;
 
@@ -863,27 +991,37 @@ pbio_error_t pbdrv_usb_tx_chunk(pbio_os_state_t *state, const uint8_t *data, uin
 pbio_error_t pbdrv_usb_tx_reset(pbio_os_state_t *state) {
     pbdrv_usb_nxt_tx_data[EP_BULK_IN] = NULL;
     pbdrv_usb_nxt_tx_len[EP_BULK_IN] = 0;
+    pbdrv_usb_nxt_tx_zlp[EP_BULK_IN] = false;
     pbdrv_usb_nxt_transmitting = false;
     return PBIO_SUCCESS;
 }
 
-uint32_t pbdrv_usb_get_data_and_start_receive(uint8_t *data) {
+uint32_t pbdrv_usb_rx_read(uint8_t *data, uint32_t size) {
 
     if (!pbdrv_usb_rx_len) {
         return 0;
     }
 
     // Copy data saved during interrupt to usb process.
-    memcpy(data, pbdrv_usb_rx_buf, pbdrv_usb_rx_len);
-    uint32_t result = pbdrv_usb_rx_len;
-    pbdrv_usb_rx_len = 0;
+    uint32_t count = pbdrv_usb_rx_len - pbdrv_usb_rx_pos;
+    if (count > size) {
+        count = size;
+    }
+    memcpy(data, &pbdrv_usb_rx_buf[pbdrv_usb_rx_pos], count);
+    pbdrv_usb_rx_pos += count;
 
-    // Get ready to receive the next message.
-    if (pbdrv_usb_nxt_configured) {
-        AT91C_UDP_CSR[EP_BULK_OUT] |= AT91C_UDP_EPEDS | AT91C_UDP_EPTYPE_BULK_OUT;
+    if (pbdrv_usb_rx_pos < pbdrv_usb_rx_len) {
+        return count;
     }
 
-    return result;
+    // Packet fully drained, get ready to receive the next one. Unmasking is
+    // harmless if the interrupt was never masked. If the other bank filled up
+    // in the meantime, its still-pending interrupt fires right away.
+    pbdrv_usb_rx_pos = 0;
+    pbdrv_usb_rx_len = 0;
+    *AT91C_UDP_IER = AT91C_UDP_EPINT1;
+
+    return count;
 }
 
 #endif // PBDRV_CONFIG_USB_NXT

@@ -14,10 +14,11 @@
 
 #include <pbdrv/cache.h>
 #include <pbdrv/compiler.h>
-#include <pbdrv/usb.h>
+#include <pbdrv/hardware.h>
+#include <pbio/serial.h>
 #include <pbio/os.h>
 
-#include "usb.h"
+#include <pbdrv/usb.h>
 
 #include <tiam1808/armv5/am1808/interrupt.h>
 #include <tiam1808/cppi41dma.h>
@@ -51,6 +52,13 @@
 // Packet size of the CDC notification (interrupt IN) endpoint. We never send
 // notifications, so this only needs to be large enough to be valid.
 #define NOTIF_EP_PKT_SZ         8
+// Polling interval of the notification endpoint. The units differ by speed:
+// at full speed bInterval counts 1 ms frames, but at high speed it is an
+// exponent selecting 2^(bInterval-1) microframes of 125 us. Both of these
+// mean 16 ms; using the full-speed value at high speed would ask for 2^15
+// microframes, i.e. 4096 ms.
+#define NOTIF_EP_INTERVAL_FS    16
+#define NOTIF_EP_INTERVAL_HS    8
 
 
 /**
@@ -116,7 +124,7 @@ PBDRV_USB_TYPE_PUNNING_HELPER(pbdrv_usb_ev3_conf_1);
 
 // The high-speed and full-speed configuration descriptors are identical apart
 // from the bulk endpoint max packet size, so a macro fills in the common parts.
-#define PBDRV_USB_EV3_CONF_1_COMMON(bulk_pkt_size) \
+#define PBDRV_USB_EV3_CONF_1_COMMON(bulk_pkt_size, notif_interval) \
     .conf_desc = { \
         .bLength = sizeof(pbdrv_usb_conf_desc_t), \
         .bDescriptorType = DESC_TYPE_CONFIGURATION, \
@@ -183,7 +191,7 @@ PBDRV_USB_TYPE_PUNNING_HELPER(pbdrv_usb_ev3_conf_1);
         .bEndpointAddress = 0x82, \
         .bmAttributes = PBDRV_USB_EP_TYPE_INTR, \
         .wMaxPacketSize = NOTIF_EP_PKT_SZ, \
-        .bInterval = 16, \
+        .bInterval = (notif_interval), \
     }, \
     /* Data interface */ \
     .data_iface = { \
@@ -216,13 +224,13 @@ PBDRV_USB_TYPE_PUNNING_HELPER(pbdrv_usb_ev3_conf_1);
 
 static const pbdrv_usb_ev3_conf_1_union_t configuration_1_desc_hs = {
     .s = {
-        PBDRV_USB_EV3_CONF_1_COMMON(PYBRICKS_EP_PKT_SZ_HS),
+        PBDRV_USB_EV3_CONF_1_COMMON(PYBRICKS_EP_PKT_SZ_HS, NOTIF_EP_INTERVAL_HS),
     }
 };
 
 static const pbdrv_usb_ev3_conf_1_union_t configuration_1_desc_fs = {
     .s = {
-        PBDRV_USB_EV3_CONF_1_COMMON(PYBRICKS_EP_PKT_SZ_FS),
+        PBDRV_USB_EV3_CONF_1_COMMON(PYBRICKS_EP_PKT_SZ_FS, NOTIF_EP_INTERVAL_FS),
     }
 };
 
@@ -246,9 +254,6 @@ static union {
 
 // Set while EP0 is waiting for the host to send the SET_LINE_CODING data stage.
 static bool pbdrv_usb_ep0_expect_line_coding;
-
-// Defined in pbio/platform/ev3/platform.c
-extern uint8_t pbdrv_ev3_bluetooth_mac_address[6];
 
 // USB stack state
 
@@ -514,27 +519,31 @@ static bool usb_get_descriptor(uint16_t wValue) {
 
                 case STRING_DESC_MFG:
                     pbdrv_usb_setup_data_to_send = pbdrv_usb_str_desc_mfg.u;
-                    pbdrv_usb_setup_data_to_send_sz = sizeof(pbdrv_usb_str_desc_mfg.s);
+                    pbdrv_usb_setup_data_to_send_sz = pbdrv_usb_str_desc_mfg.s.bLength;
                     return true;
 
-                case STRING_DESC_PRODUCT:
-                    pbdrv_usb_setup_data_to_send = pbdrv_usb_str_desc_prod.u;
-                    pbdrv_usb_setup_data_to_send_sz = sizeof(pbdrv_usb_str_desc_prod.s);
+                case STRING_DESC_PRODUCT: {
+                    const pbdrv_usb_str_prod_union_t *prod_desc = pbdrv_usb_get_str_desc_prod();
+                    pbdrv_usb_setup_data_to_send = prod_desc->u;
+                    pbdrv_usb_setup_data_to_send_sz = prod_desc->s.bLength;
                     return true;
+                }
 
-                case STRING_DESC_SERIAL:
-                    pbdrv_usb_ev3_ep0_buffer.b[0] = 2 * 2 * 6 + 2;
+                case STRING_DESC_SERIAL: {
+                    const uint8_t *mac_address = pbdrv_hardware_get_mac_address();
+                    pbdrv_usb_ev3_ep0_buffer.b[0] = 2 * 2 * PBDRV_HARDWARE_MAC_ADDRESS_SIZE + 2;
                     pbdrv_usb_ev3_ep0_buffer.b[1] = DESC_TYPE_STRING;
-                    for (i = 0; i < 6; i++) {
-                        pbdrv_usb_ev3_ep0_buffer.b[2 + 4 * i + 0] = "0123456789ABCDEF"[pbdrv_ev3_bluetooth_mac_address[i] >> 4];
+                    for (i = 0; i < PBDRV_HARDWARE_MAC_ADDRESS_SIZE; i++) {
+                        pbdrv_usb_ev3_ep0_buffer.b[2 + 4 * i + 0] = "0123456789ABCDEF"[mac_address[i] >> 4];
                         pbdrv_usb_ev3_ep0_buffer.b[2 + 4 * i + 1] = 0;
-                        pbdrv_usb_ev3_ep0_buffer.b[2 + 4 * i + 2] = "0123456789ABCDEF"[pbdrv_ev3_bluetooth_mac_address[i] & 0xf];
+                        pbdrv_usb_ev3_ep0_buffer.b[2 + 4 * i + 2] = "0123456789ABCDEF"[mac_address[i] & 0xf];
                         pbdrv_usb_ev3_ep0_buffer.b[2 + 4 * i + 3] = 0;
                     }
 
                     pbdrv_usb_setup_data_to_send = pbdrv_usb_ev3_ep0_buffer.u;
                     pbdrv_usb_setup_data_to_send_sz = pbdrv_usb_ev3_ep0_buffer.b[0];
                     return true;
+                }
             }
             break;
     }
@@ -772,7 +781,7 @@ static void usb_device_intr(void) {
                         case USB_CDC_REQ_SET_CONTROL_LINE_STATE:
                             // DTR asserted means a host app opened the serial
                             // port (analogous to a BLE host subscribing).
-                            pbdrv_usb_on_dtr_changed(
+                            pbio_serial_port_changed(PBSYS_HOST_TRANSPORT_TYPE_USB,
                                 (setup_pkt.s.wValue & USB_CDC_CONTROL_LINE_STATE_DTR) != 0);
                             handled = true;
                             break;
@@ -844,20 +853,23 @@ static void usb_device_intr(void) {
         // EP 1 OUT, host to device, rx
         uint8_t rxcsr = HWREGB(USB0_BASE + USB_O_RXCSRL1);
 
-        // Clear error bits
-        rxcsr &= ~USB_RXCSRL1_STALLED;
-
-        HWREGB(USB0_BASE + USB_O_RXCSRL1) = rxcsr;
+        // Clear the sticky error bits by writing back only the bits that have
+        // to persist: RXRDY, because clearing it would drop a received packet,
+        // and the stall request. Writing back the value we read would leave
+        // the overrun flag set forever and re-trigger the write-only FLUSH and
+        // CLRDT bits if they ever read as set.
+        HWREGB(USB0_BASE + USB_O_RXCSRL1) = rxcsr & (USB_RXCSRL1_RXRDY | USB_RXCSRL1_STALL);
     }
 
     if (intr_src & USBOTG_INTR_EP1_IN) {
         // EP 1 IN, device to host, tx
         uint8_t txcsr = HWREGB(USB0_BASE + USB_O_TXCSRL1);
 
-        // Clear error bits
-        txcsr &= ~(USB_TXCSRL1_STALLED | USB_TXCSRL1_UNDRN | USB_TXCSRL1_FIFONE);
-
-        HWREGB(USB0_BASE + USB_O_TXCSRL1) = txcsr;
+        // Same here, and the stakes are higher: TXRDY is a read/write control
+        // bit, so writing back the value we read re-asserts it whenever a
+        // packet is still queued for the host, making the controller transmit
+        // that packet a second time. Only the stall request has to persist.
+        HWREGB(USB0_BASE + USB_O_TXCSRL1) = txcsr & USB_TXCSRL1_STALL;
     }
 
     // Check for DMA completions
@@ -895,7 +907,9 @@ static void usb_device_intr(void) {
     HWREG(USB_0_OTGBASE + USB_0_END_OF_INTR) = 0;
 }
 
-uint32_t pbdrv_usb_get_data_and_start_receive(uint8_t *data) {
+static uint32_t usb_rx_pos;
+
+uint32_t pbdrv_usb_rx_read(uint8_t *data, uint32_t size) {
 
     if (!usb_rx_is_ready) {
         return 0;
@@ -908,23 +922,33 @@ uint32_t pbdrv_usb_get_data_and_start_receive(uint8_t *data) {
 
     uint32_t usb_rx_sz = PBDRV_UNCACHED(cppi_descriptors[CPPI_DESC_RX].word0).pktLength;
 
-    // Skip empty commands.
-    if (usb_rx_sz) {
+    if (usb_rx_pos == 0 && usb_rx_sz) {
         pbdrv_cache_prepare_after_dma(ep1_rx_buf, sizeof(ep1_rx_buf));
-        memcpy(data, ep1_rx_buf, usb_rx_sz);
     }
 
-    // Re-queue RX buffer after processing is complete
+    uint32_t count = usb_rx_sz - usb_rx_pos;
+    if (count > size) {
+        count = size;
+    }
+    memcpy(data, &ep1_rx_buf[usb_rx_pos], count);
+    usb_rx_pos += count;
+
+    if (usb_rx_pos < usb_rx_sz) {
+        return count;
+    }
+
+    // Packet fully drained (or empty), re-queue the RX buffer.
+    usb_rx_pos = 0;
     usb_rx_is_ready = false;
     usb_setup_rx_dma_desc();
 
-    return usb_rx_sz;
+    return count;
 }
 
-void pbdrv_usb_deinit_device(void) {
+void pbdrv_usb_deinit(void) {
 }
 
-void pbdrv_usb_init_device(void) {
+void pbdrv_usb_init(void) {
     // If we came straight from a firmware update, we need to send a disconnect
     // to the host, then reset the USB controller.
     USBDevDisconnect(USB0_BASE);
@@ -1043,7 +1067,7 @@ pbio_error_t pbdrv_usb_tx_reset(pbio_os_state_t *state) {
     PBIO_OS_ASYNC_END(PBIO_SUCCESS);
 }
 
-pbio_error_t pbdrv_usb_tx_chunk(pbio_os_state_t *state, const uint8_t *data, uint32_t size) {
+pbio_error_t pbdrv_usb_tx_message(pbio_os_state_t *state, const uint8_t *data, uint32_t size) {
 
     static pbio_os_timer_t timer;
 

@@ -5,8 +5,7 @@
 
 #include <pbdrv/gpio.h>
 #include <pbio/button.h>
-#include <pbdrv/ioport.h>
-#include <pbio/port_interface.h>
+#include <pbio/port.h>
 
 #include "../../drv/bluetooth/bluetooth_stm32_cc2640.h"
 #include "../../drv/button/button_gpio.h"
@@ -76,6 +75,10 @@ static void bt_spi_init(void) {
     // set PB13 as SPI2->CLK
     GPIOB->MODER = (GPIOB->MODER & ~GPIO_MODER_MODER13_Msk) | (2 << GPIO_MODER_MODER13_Pos);
     GPIOB->AFR[1] = (GPIOB->AFR[1] & ~GPIO_AFRH_AFSEL13_Msk) | (0 << GPIO_AFRH_AFSEL13_Pos);
+    // SPI2 releases SCK while disabled between transfers, and NPI has no chip
+    // select, so pull it down to its idle level. Otherwise a stray edge while
+    // it floats can corrupt a frame, which the Bluetooth chip drops silently.
+    GPIOB->PUPDR = (GPIOB->PUPDR & ~GPIO_PUPDR_PUPDR13_Msk) | (2 << GPIO_PUPDR_PUPDR13_Pos);
 
     // DMA
 
@@ -156,12 +159,12 @@ void EXTI2_3_IRQHandler(void) {
     EXTI->PR = EXTI_PR_PR2;
 }
 
-const pbdrv_gpio_t pbdrv_ioport_platform_data_vcc_pin = {
+const pbdrv_gpio_t pbio_port_platform_data_vcc_pin = {
     .bank = GPIOB,
     .pin = 2
 };
 
-const pbdrv_ioport_platform_data_t pbdrv_ioport_platform_data[PBDRV_CONFIG_IOPORT_NUM_DEV] = {
+const pbio_port_platform_data_t pbio_port_platform_data[PBIO_CONFIG_PORT_NUM_DEV] = {
     {
         .port_id = PBIO_PORT_ID_A,
         .motor_driver_index = 0,
@@ -169,7 +172,7 @@ const pbdrv_ioport_platform_data_t pbdrv_ioport_platform_data[PBDRV_CONFIG_IOPOR
         .uart_driver_index = UART_ID_0,
         .external_port_index = 0,
         .counter_driver_index = PBDRV_IOPORT_INDEX_NOT_AVAILABLE,
-        .pins = &(pbdrv_ioport_pins_t) {
+        .pins = &(const pbio_port_pins_t) {
             .p5 = { .bank = GPIOA, .pin = 1  },
             .p6 = { .bank = GPIOA, .pin = 3  },
             .uart_buf = { .bank = GPIOB, .pin = 5  },
@@ -191,7 +194,7 @@ const pbdrv_ioport_platform_data_t pbdrv_ioport_platform_data[PBDRV_CONFIG_IOPOR
         .uart_driver_index = UART_ID_1,
         .external_port_index = 1,
         .counter_driver_index = PBDRV_IOPORT_INDEX_NOT_AVAILABLE,
-        .pins = &(pbdrv_ioport_pins_t) {
+        .pins = &(const pbio_port_pins_t) {
             .p5 = { .bank = GPIOA, .pin = 0  },
             .p6 = { .bank = GPIOA, .pin = 2  },
             .uart_buf = { .bank = GPIOB, .pin = 4  },
@@ -332,7 +335,7 @@ const pbdrv_pwm_stm32_tim_platform_data_t
 
 void pbdrv_reset_power_off(void) {
     // This hub turns itself back on if VCC is off during power off.
-    pbdrv_ioport_enable_vcc(true);
+    pbio_port_enable_vcc(true);
 
     // Setting PB11 low cuts the power.
     GPIOB->BRR = GPIO_BRR_BR_11;

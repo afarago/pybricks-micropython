@@ -60,7 +60,7 @@ void pbdrv_adc_init(void) {
     // some kind of ID resistor?
 }
 
-pbio_error_t pbdrv_adc_await_new_samples(pbio_os_state_t *state, uint32_t *start_time_us, uint32_t future_us) {
+pbio_error_t pbdrv_adc_await_new_samples(pbio_os_state_t *state, uint32_t *start_time_us, uint8_t ch, uint32_t future_us) {
     return PBIO_ERROR_NOT_IMPLEMENTED;
 }
 
@@ -84,6 +84,10 @@ pbio_error_t pbdrv_adc_get_ch(uint8_t ch, uint16_t *value) {
     #endif
 
     return PBIO_SUCCESS;
+}
+
+void pbdrv_adc_ch_enable(uint8_t ch, bool enable) {
+    // Channels are converted on demand, so there is nothing to enable.
 }
 
 #endif // PBDRV_CONFIG_ADC_STM32F0

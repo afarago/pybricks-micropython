@@ -11,15 +11,15 @@
 #include <stm32h5xx_ll_rcc.h>
 
 #include <pbdrv/clock.h>
-#include <pbdrv/ioport.h>
 #include "pbio/light_matrix.h"
-#include <pbio/port_interface.h>
+#include <pbio/port.h>
 
 #include "../../drv/adc/adc_stm32_hal.h"
 #include "../../drv/block_device/block_device_w25qxx_stm32.h"
 #include "../../drv/bluetooth/bluetooth_btstack_stm32_hal.h"
 #include "../../drv/bluetooth/bluetooth_btstack.h"
 #include "../../drv/charger/charger_mp2639a.h"
+#include "../../drv/i2c/i2c_stm32_soft.h"
 #include "../../drv/imu/imu_lsm6ds3tr_c_stm32.h"
 #include "../../drv/led/led_array_pwm.h"
 #include "../../drv/led/led_dual.h"
@@ -493,20 +493,30 @@ void EXTI4_IRQHandler(void) {
 
 // I/O ports
 
-const pbdrv_gpio_t pbdrv_ioport_platform_data_vcc_pin = {
+const pbdrv_i2c_stm32_soft_platform_data_t pbdrv_i2c_stm32_soft_platform_data = {
+    .tim = TIM7,
+    .tim_clock_rate = 250000000, // APB1: 250MHz
+    .tim_irq = TIM7_IRQn,
+};
+
+void TIM7_IRQHandler(void) {
+    pbdrv_i2c_stm32_soft_handle_timer_irq();
+}
+
+const pbdrv_gpio_t pbio_port_platform_data_vcc_pin = {
     .bank = GPIOE,
     .pin = 10
 };
 
-const pbdrv_ioport_platform_data_t pbdrv_ioport_platform_data[PBDRV_CONFIG_IOPORT_NUM_DEV] = {
+const pbio_port_platform_data_t pbio_port_platform_data[PBIO_CONFIG_PORT_NUM_DEV] = {
     {
         .port_id = PBIO_PORT_ID_A,
         .motor_driver_index = 0,
-        .i2c_driver_index = PBDRV_IOPORT_INDEX_NOT_AVAILABLE,
+        .i2c_driver_index = 0,
         .uart_driver_index = UART_PORT_A,
         .external_port_index = 0,
         .counter_driver_index = PBDRV_IOPORT_INDEX_NOT_AVAILABLE,
-        .pins = &(pbdrv_ioport_pins_t) {
+        .pins = &(const pbio_port_pins_t) {
             .p5 = { .bank = GPIOD, .pin = 7  },
             .p6 = { .bank = GPIOD, .pin = 13  },
             .uart_buf = { .bank = GPIOA, .pin = 10 },
@@ -518,17 +528,17 @@ const pbdrv_ioport_platform_data_t pbdrv_ioport_platform_data[PBDRV_CONFIG_IOPOR
         #if PBDRV_CONFIG_UART_DEBUG_FIRST_PORT
         .supported_modes = PBIO_PORT_MODE_UART,
         #else // PBDRV_CONFIG_UART_DEBUG_FIRST_PORT
-        .supported_modes = PBIO_PORT_MODE_LEGO_DCM | PBIO_PORT_MODE_UART,
+        .supported_modes = PBIO_PORT_MODE_LEGO_DCM | PBIO_PORT_MODE_UART | PBIO_PORT_MODE_I2C_NXT | PBIO_PORT_MODE_I2C_QWIIC,
         #endif
     },
     {
         .port_id = PBIO_PORT_ID_B,
         .motor_driver_index = 1,
-        .i2c_driver_index = PBDRV_IOPORT_INDEX_NOT_AVAILABLE,
+        .i2c_driver_index = 1,
         .uart_driver_index = UART_PORT_B,
         .external_port_index = 1,
         .counter_driver_index = PBDRV_IOPORT_INDEX_NOT_AVAILABLE,
-        .pins = &(pbdrv_ioport_pins_t) {
+        .pins = &(const pbio_port_pins_t) {
             .p5 = { .bank = GPIOD, .pin = 12 },
             .p6 = { .bank = GPIOD, .pin = 10 },
             .uart_buf = { .bank = GPIOA, .pin = 8 },
@@ -537,16 +547,16 @@ const pbdrv_ioport_platform_data_t pbdrv_ioport_platform_data[PBDRV_CONFIG_IOPOR
             .uart_tx_alt_uart = GPIO_AF8_UART4,
             .uart_rx_alt_uart = GPIO_AF8_UART4,
         },
-        .supported_modes = PBIO_PORT_MODE_LEGO_DCM | PBIO_PORT_MODE_UART,
+        .supported_modes = PBIO_PORT_MODE_LEGO_DCM | PBIO_PORT_MODE_UART | PBIO_PORT_MODE_I2C_NXT | PBIO_PORT_MODE_I2C_QWIIC,
     },
     {
         .port_id = PBIO_PORT_ID_C,
         .motor_driver_index = 2,
-        .i2c_driver_index = PBDRV_IOPORT_INDEX_NOT_AVAILABLE,
+        .i2c_driver_index = 2,
         .uart_driver_index = UART_PORT_C,
         .external_port_index = 2,
         .counter_driver_index = PBDRV_IOPORT_INDEX_NOT_AVAILABLE,
-        .pins = &(pbdrv_ioport_pins_t) {
+        .pins = &(const pbio_port_pins_t) {
             .p5 = { .bank = GPIOD, .pin = 11 },
             .p6 = { .bank = GPIOE, .pin = 4 },
             .uart_buf = { .bank = GPIOE, .pin = 5 },
@@ -555,16 +565,16 @@ const pbdrv_ioport_platform_data_t pbdrv_ioport_platform_data[PBDRV_CONFIG_IOPOR
             .uart_tx_alt_uart = GPIO_AF7_USART3,
             .uart_rx_alt_uart = GPIO_AF7_USART3,
         },
-        .supported_modes = PBIO_PORT_MODE_LEGO_DCM | PBIO_PORT_MODE_UART,
+        .supported_modes = PBIO_PORT_MODE_LEGO_DCM | PBIO_PORT_MODE_UART | PBIO_PORT_MODE_I2C_NXT | PBIO_PORT_MODE_I2C_QWIIC,
     },
     {
         .port_id = PBIO_PORT_ID_D,
         .motor_driver_index = 3,
-        .i2c_driver_index = PBDRV_IOPORT_INDEX_NOT_AVAILABLE,
+        .i2c_driver_index = 3,
         .uart_driver_index = UART_PORT_D,
         .external_port_index = 3,
         .counter_driver_index = PBDRV_IOPORT_INDEX_NOT_AVAILABLE,
-        .pins = &(pbdrv_ioport_pins_t) {
+        .pins = &(const pbio_port_pins_t) {
             .p5 = { .bank = GPIOC, .pin = 15 },
             .p6 = { .bank = GPIOC, .pin = 14 },
             .uart_buf = { .bank = GPIOB, .pin = 2  },
@@ -573,16 +583,16 @@ const pbdrv_ioport_platform_data_t pbdrv_ioport_platform_data[PBDRV_CONFIG_IOPOR
             .uart_tx_alt_uart = GPIO_AF8_UART5,
             .uart_rx_alt_uart = GPIO_AF8_UART5,
         },
-        .supported_modes = PBIO_PORT_MODE_LEGO_DCM | PBIO_PORT_MODE_UART,
+        .supported_modes = PBIO_PORT_MODE_LEGO_DCM | PBIO_PORT_MODE_UART | PBIO_PORT_MODE_I2C_NXT | PBIO_PORT_MODE_I2C_QWIIC,
     },
     {
         .port_id = PBIO_PORT_ID_E,
         .motor_driver_index = 4,
-        .i2c_driver_index = PBDRV_IOPORT_INDEX_NOT_AVAILABLE,
+        .i2c_driver_index = 4,
         .uart_driver_index = UART_PORT_E,
         .external_port_index = 4,
         .counter_driver_index = PBDRV_IOPORT_INDEX_NOT_AVAILABLE,
-        .pins = &(pbdrv_ioport_pins_t) {
+        .pins = &(const pbio_port_pins_t) {
             .p5 = { .bank = GPIOC, .pin = 13 },
             .p6 = { .bank = GPIOE, .pin = 12 },
             .uart_buf = { .bank = GPIOB, .pin = 5 },
@@ -591,16 +601,16 @@ const pbdrv_ioport_platform_data_t pbdrv_ioport_platform_data[PBDRV_CONFIG_IOPOR
             .uart_tx_alt_uart = GPIO_AF7_USART10,
             .uart_rx_alt_uart = GPIO_AF7_USART10,
         },
-        .supported_modes = PBIO_PORT_MODE_LEGO_DCM | PBIO_PORT_MODE_UART,
+        .supported_modes = PBIO_PORT_MODE_LEGO_DCM | PBIO_PORT_MODE_UART | PBIO_PORT_MODE_I2C_NXT | PBIO_PORT_MODE_I2C_QWIIC,
     },
     {
         .port_id = PBIO_PORT_ID_F,
         .motor_driver_index = 5,
-        .i2c_driver_index = PBDRV_IOPORT_INDEX_NOT_AVAILABLE,
+        .i2c_driver_index = 5,
         .uart_driver_index = UART_PORT_F,
         .external_port_index = 5,
         .counter_driver_index = PBDRV_IOPORT_INDEX_NOT_AVAILABLE,
-        .pins = &(pbdrv_ioport_pins_t) {
+        .pins = &(const pbio_port_pins_t) {
             .p5 = { .bank = GPIOB, .pin = 12 },
             .p6 = { .bank = GPIOE, .pin = 6 },
             .uart_buf = { .bank = GPIOC, .pin = 5 },
@@ -609,7 +619,7 @@ const pbdrv_ioport_platform_data_t pbdrv_ioport_platform_data[PBDRV_CONFIG_IOPOR
             .uart_tx_alt_uart = GPIO_AF11_UART9,
             .uart_rx_alt_uart = GPIO_AF11_UART9,
         },
-        .supported_modes = PBIO_PORT_MODE_LEGO_DCM | PBIO_PORT_MODE_UART,
+        .supported_modes = PBIO_PORT_MODE_LEGO_DCM | PBIO_PORT_MODE_UART | PBIO_PORT_MODE_I2C_NXT | PBIO_PORT_MODE_I2C_QWIIC,
     },
 };
 
@@ -1654,6 +1664,28 @@ static void SystemClock_Config(void) {
 // special memory addresses defined in linker script
 extern uint32_t *_fw_isr_vector_src;
 
+// Called from startup.s at Reset_Handler entry, before the .data copy and
+// .bss clear. The bootloader jumps to the firmware with ADC1 still converting
+// (CONT mode) and a circular linked-list GPDMA channel still servicing it,
+// with its DMA nodes and destination buffer in SRAM. Once the startup code
+// stomps that SRAM, the still-running channel rewrites its (now reassigned)
+// buffer address with one more ADC scan and then fetches a zeroed node,
+// corrupting whatever firmware data lands there. Quiesce DMA and ADC first.
+// Runs before RAM init: must not touch .data or .bss.
+void SystemInitEarly(void) {
+    // The bootloader normally leaves these bus clocks on, but the resets
+    // below only take effect (and register reads only work) if they are.
+    RCC->AHB1ENR |= RCC_AHB1ENR_GPDMA1EN | RCC_AHB1ENR_GPDMA2EN;
+    RCC->AHB2ENR |= RCC_AHB2ENR_ADCEN;
+    __DSB();
+
+    RCC->AHB1RSTR |= RCC_AHB1RSTR_GPDMA1RST | RCC_AHB1RSTR_GPDMA2RST;
+    RCC->AHB2RSTR |= RCC_AHB2RSTR_ADCRST;
+    __DSB();
+    RCC->AHB1RSTR &= ~(RCC_AHB1RSTR_GPDMA1RST | RCC_AHB1RSTR_GPDMA2RST);
+    RCC->AHB2RSTR &= ~RCC_AHB2RSTR_ADCRST;
+}
+
 // Called from assembly code in startup.s
 void SystemInit(void) {
     // If update mode was requested before a reset, the watchdog is now cleared.
@@ -1691,7 +1723,8 @@ void SystemInit(void) {
     RCC->AHB4ENR |= RCC_AHB4ENR_OCTOSPI1EN;
     RCC->APB1LENR |= RCC_APB1LENR_USART2EN | RCC_APB1LENR_USART3EN | RCC_APB1LENR_UART4EN |
         RCC_APB1LENR_UART5EN | RCC_APB1LENR_UART7EN | RCC_APB1LENR_TIM2EN | RCC_APB1LENR_TIM3EN |
-        RCC_APB1LENR_TIM4EN | RCC_APB1LENR_TIM5EN | RCC_APB1LENR_TIM6EN | RCC_APB1LENR_I2C2EN |
+        RCC_APB1LENR_TIM4EN | RCC_APB1LENR_TIM5EN | RCC_APB1LENR_TIM6EN | RCC_APB1LENR_TIM7EN |
+        RCC_APB1LENR_I2C2EN |
         RCC_APB1LENR_USART10EN;
     RCC->APB1HENR |= RCC_APB1HENR_UART9EN;
     RCC->APB2ENR |= RCC_APB2ENR_TIM1EN | RCC_APB2ENR_TIM8EN | RCC_APB2ENR_TIM17EN |

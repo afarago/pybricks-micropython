@@ -46,6 +46,7 @@ PYBRICKS_PYBRICKS_SRC_C = $(addprefix pybricks/,\
 	iodevices/pb_module_iodevices.c \
 	iodevices/pb_type_iodevices_analogsensor.c \
 	iodevices/pb_type_i2c_device.c \
+	iodevices/pb_type_iodevices_bluetooth_classic_gamepad.c \
 	iodevices/pb_type_iodevices_lwp3device.c \
 	iodevices/pb_type_iodevices_pupdevice.c \
 	iodevices/pb_type_iodevices_xbox_controller.c \
@@ -53,6 +54,7 @@ PYBRICKS_PYBRICKS_SRC_C = $(addprefix pybricks/,\
 	messaging/pb_module_messaging.c \
 	messaging/pb_type_app_data.c \
 	messaging/pb_type_ble_radio.c \
+	messaging/pb_type_hub_network.c \
 	nxtdevices/pb_module_nxtdevices.c \
 	nxtdevices/pb_type_nxtdevices_colorsensor.c \
 	nxtdevices/pb_type_nxtdevices_energymeter.c \
@@ -113,13 +115,15 @@ PBIO_SRC_C = $(addprefix lib/pbio/,\
 	drv/battery/battery_test.c \
 	drv/block_device/block_device_ev3.c \
 	drv/block_device/block_device_flash_stm32.c \
+	drv/block_device/block_device_nxt.c \
 	drv/block_device/block_device_test.c \
+	drv/block_device/block_device_virtual.c \
 	drv/block_device/block_device_w25qxx_stm32.c \
-	drv/bluetooth/bluetooth.c \
 	drv/bluetooth/bluetooth_btstack.c \
 	drv/bluetooth/bluetooth_btstack_ev3.c \
 	drv/bluetooth/bluetooth_btstack_posix.c \
 	drv/bluetooth/bluetooth_btstack_stm32_hal.c \
+	drv/bluetooth/bluetooth_nxt.c \
 	drv/bluetooth/bluetooth_stm32_bluenrg.c \
 	drv/bluetooth/bluetooth_stm32_cc2640.c \
 	drv/bluetooth/firmware/bluetooth_init_cc2564C_1.4.c \
@@ -152,9 +156,13 @@ PBIO_SRC_C = $(addprefix lib/pbio/,\
 	drv/gpio/gpio_pico.c \
 	drv/gpio/gpio_stm32.c \
 	drv/gpio/gpio_virtual.c \
+	drv/hardware/hardware_ev3.c \
+	drv/hardware/hardware_nxt.c \
+	drv/hardware/hardware_stm32.c \
 	drv/i2c/i2c_ev3.c \
+	drv/i2c/i2c_nxt.c \
+	drv/i2c/i2c_stm32_soft.c \
 	drv/imu/imu_lsm6ds3tr_c_stm32.c \
-	drv/ioport/ioport.c \
 	drv/led/led_array_pwm.c \
 	drv/led/led_array_virtual.c \
 	drv/led/led_array.c \
@@ -180,6 +188,7 @@ PBIO_SRC_C = $(addprefix lib/pbio/,\
 	drv/resistor_ladder/resistor_ladder.c \
 	drv/rproc/rproc_ev3.c \
 	drv/rproc/rproc_nxt.c \
+	drv/rproc/rproc_nxt_twi.c \
 	drv/rproc/rproc_virtual.c \
 	drv/sound/beep_sampled.c \
 	drv/sound/sound_ev3.c \
@@ -192,7 +201,6 @@ PBIO_SRC_C = $(addprefix lib/pbio/,\
 	drv/uart/uart_stm32f0.c \
 	drv/uart/uart_stm32_ll_irq.c \
 	drv/uart/uart_stm32l4_ll_dma.c \
-	drv/usb/usb.c \
 	drv/usb/usb_common_desc.c \
 	drv/usb/usb_ev3.c \
 	drv/usb/usb_nxt.c \
@@ -203,8 +211,10 @@ PBIO_SRC_C = $(addprefix lib/pbio/,\
 	platform/$(PBIO_PLATFORM)/platform.c \
 	src/angle.c \
 	src/battery.c \
+	src/bluetooth.c \
 	src/busy_count.c \
 	src/cobs.c \
+	src/color/color_map.c \
 	src/color/conversion.c \
 	src/color/util.c \
 	src/control_settings.c \
@@ -229,24 +239,32 @@ PBIO_SRC_C = $(addprefix lib/pbio/,\
 	src/observer.c \
 	src/os.c \
 	src/parent.c \
-	src/port_dcm_ev3.c \
-	src/port_dcm_pup.c \
-	src/port_lump.c \
+	src/port_dcm/port_dcm_ev3.c \
+	src/port_dcm/port_dcm_nxt_sensors.c \
+	src/port_dcm/port_dcm_nxt.c \
+	src/port_dcm/port_dcm_pup.c \
+	src/port_i2c_known.c \
+	src/port_lump/ev3_color.c \
+	src/port_lump/protocol.c \
+	src/port_lump/sensors.c \
+	src/port_lump/telemetry.c \
 	src/port.c \
-	src/protocol/nus.c \
 	src/protocol/pybricks.c \
 	src/servo.c \
 	src/tacho.c \
 	src/trajectory.c \
+	src/serial.c \
 	src/util.c \
 	sys/battery_temp.c \
 	sys/battery.c \
 	sys/command.c \
 	sys/core.c \
-	sys/hmi_ev3.c \
-	sys/hmi_ev3_ui.c \
+	sys/hmi_buildhat.c \
+	sys/hmi_lcd.c \
+	sys/hmi_lcd_ui.c \
+	sys/hmi_lcd_ui_ev3.c \
+	sys/hmi_lcd_ui_nxt.c \
 	sys/hmi_none.c \
-	sys/hmi_nxt.c \
 	sys/hmi_pup.c \
 	sys/hmi_virtual.c \
 	sys/host.c \
@@ -266,13 +284,6 @@ PBIO_SRC_C += lib/pbio/platform/virtual_hub/lego_ghost_hub_imu.c
 PBIO_SRC_C += lib/pbio/platform/virtual_hub/lego_ghost_hub_frames.c
 PBIO_SRC_C += lib/pbio/drv/imu/imu_virtual.c
 endif
-
-# LEGO specification library
-
-LEGO_SPEC_SRC_C = $(addprefix lib/lego/,\
-	device.c \
-	)
-
 # MicroPython math library
 
 SRC_LIBM = $(addprefix lib/libm/,\

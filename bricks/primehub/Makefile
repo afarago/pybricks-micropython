@@ -7,9 +7,10 @@
 VARIANTS = primehub_f4 primehub_h5
 
 BUILD = build
-PYTHON ?= python
+PYTHON = python3
 COMBINE = ../../tools/combine_firmware.py
 FLASH = $(PYTHON) ../../tools/flash
+NAME ?= primehub
 VARIANT_ZIPS = $(foreach v,$(VARIANTS),../$(v)/build/firmware.zip)
 
 all: $(BUILD)/firmware.zip
@@ -28,15 +29,8 @@ $(BUILD)/firmware.zip: $(VARIANTS)
 	mkdir -p $(BUILD)
 	$(PYTHON) $(COMBINE) $@ $(VARIANT_ZIPS)
 
-# This file is expected by the firmware size stats checker, which we will only
-# do for the F4 variant, so we just copy it from there. It is not used or shipped
-# for flashing.
-$(BUILD)/firmware-base.bin: primehub_f4
-	mkdir -p $(BUILD)
-	cp ../primehub_f4/build/firmware-base.bin $@
-
 deploy: $(BUILD)/firmware.zip
-	$(FLASH) $< --name primehub
+	$(FLASH) $< --name $(NAME)
 
 clean:
 	for variant in $(VARIANTS); do $(MAKE) -C ../$$variant clean; done

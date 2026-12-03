@@ -22,6 +22,7 @@
 #include <pbio/util.h>
 
 #include <pbdrv/cache.h>
+#include <pbdrv/gpio.h>
 #include <pbdrv/i2c.h>
 
 #include "../drv/rproc/rproc.h"
@@ -77,6 +78,19 @@ pbio_error_t pbdrv_i2c_get_instance(uint8_t id, pbdrv_i2c_dev_t **i2c_dev) {
     }
     *i2c_dev = dev;
     return PBIO_SUCCESS;
+}
+
+void pbdrv_i2c_configure_port(pbdrv_i2c_dev_t *i2c_dev, const pbdrv_gpio_t *scl, const pbdrv_gpio_t *sda) {
+    // Latch outputs low so the PRU can emulate open drain by toggling the
+    // pin direction.
+    pbdrv_gpio_out_low(scl);
+    pbdrv_gpio_input(scl);
+    pbdrv_gpio_out_low(sda);
+    pbdrv_gpio_input(sda);
+}
+
+void pbdrv_i2c_release_port(pbdrv_i2c_dev_t *i2c_dev) {
+    // Nothing to undo. The port resets the pins to inputs, which is enough.
 }
 
 static void pbdrv_i2c_irq_0(void) {
@@ -187,6 +201,15 @@ pbio_error_t pbdrv_i2c_write_then_read(
 
     // Didn't succeed even after trying allowed number of times.
     PBIO_OS_ASYNC_END(PBIO_ERROR_IO);
+}
+
+bool pbdrv_i2c_is_busy(pbdrv_i2c_dev_t *i2c_dev) {
+    return i2c_dev && i2c_dev->is_busy;
+}
+
+pbio_error_t pbdrv_i2c_set_frequency(uint32_t frequency) {
+    // Fixed frequency, so only the default is accepted.
+    return frequency ? PBIO_ERROR_NOT_SUPPORTED : PBIO_SUCCESS;
 }
 
 static pbio_os_process_t ev3_i2c_init_process;

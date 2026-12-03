@@ -1,0 +1,69 @@
+name: apt install with caching
+description: >
+  Installs apt packages, with retries and with the .deb files cached so that
+  only a cold cache hits the (flaky) apt mirrors.
+
+inputs:
+  packages:
+    description: Space-separated list of packages to install
+    required: true
+  no-install-recommends:
+    description: Skip recommended packages, keeping the cache small
+    default: 'false'
+  warm-cache-only:
+    description: Only ensure the cache is populated; skip the install
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+  - name: Compute cache key
+    id: key
+    shell: bash
+    env:
+      PACKAGES: ${{ inputs.packages }}
+    run: |
+      # normalize whitespace so callers building the list with expressions
+      # still get the same key
+      read -ra pkgs <<< "$PACKAGES"
+      packages="${pkgs[*]}"
+      echo "packages=${packages// /_}" >> "$GITHUB_OUTPUT"
+      # runner-set env vars are not visible to ${{ env.* }} expressions
+      echo "image-os=$ImageOS" >> "$GITHUB_OUTPUT"
+
+  - name: Restore .deb cache
+    id: cache
+    uses: actions/cache@v6
+    with:
+      path: ~/.cache/apt-debs
+      # Key on the OS release (e.g. ubuntu24), not ImageVersion: new images
+      # roll out gradually, so jobs in one workflow run can get different
+      # image versions and would miss the cache warmed by another job.
+      # Bump the trailing number to force a refresh.
+      key: apt-debs-${{ steps.key.outputs.packages }}-${{ steps.key.outputs.image-os }}-${{ inputs.no-install-recommends == 'true' && 'norec' || 'rec' }}-1
+      # when only warming, don't download the cache just to throw it away
+      lookup-only: ${{ inputs.warm-cache-only == 'true' }}
+
+  - name: Download packages
+    if: steps.cache.outputs.cache-hit != 'true'
+    shell: bash
+    run: |
+      sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+      sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install --yes --download-only \
+        ${{ inputs.no-install-recommends == 'true' && '--no-install-recommends' || '' }} \
+        ${{ inputs.packages }}
+      mkdir -p ~/.cache/apt-debs
+      cp /var/cache/apt/archives/*.deb ~/.cache/apt-debs/
+
+  - name: Install packages
+    if: inputs.warm-cache-only != 'true'
+    shell: bash
+    # dpkg, unlike apt, cannot decide to fetch same-version packages from the
+    # network instead of using the local .deb files. If a newer runner image
+    # lacks a dependency, let apt fetch just that (the large cached packages
+    # are already unpacked by dpkg at that point).
+    run: |
+      if ! sudo dpkg -i ~/.cache/apt-debs/*.deb; then
+        sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+        sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install --yes --fix-broken
+      fi

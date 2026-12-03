@@ -30,6 +30,7 @@
 #define PBDRV_CONFIG_BLOCK_DEVICE_FLASH_STM32_SIZE  (16 * 1024) // Must match FLASH_USER_0 + FLASH_USER_1 in linker script
 
 #define PBDRV_CONFIG_BLUETOOTH                      (1)
+#define PBDRV_CONFIG_BLUETOOTH_LE                   (1)
 #define PBDRV_CONFIG_BLUETOOTH_NUM_PERIPHERALS      (1)
 #define PBDRV_CONFIG_BLUETOOTH_MAX_MTU_SIZE         158 // 158 matches LEGO firmware - could go up to ~251 - see ATT_MAX_MTU_SIZE
 #define PBDRV_CONFIG_BLUETOOTH_STM32_CC2640         (1)
@@ -43,11 +44,6 @@
 
 #define PBDRV_CONFIG_GPIO                           (1)
 #define PBDRV_CONFIG_GPIO_STM32                     (1)
-
-#define PBDRV_CONFIG_IOPORT                         (1)
-#define PBDRV_CONFIG_IOPORT_HAS_ADC                 (0)
-#define PBDRV_CONFIG_IOPORT_HAS_UART                (1)
-#define PBDRV_CONFIG_IOPORT_NUM_DEV                 (2)
 
 #define PBDRV_CONFIG_LED                            (1)
 #define PBDRV_CONFIG_LED_NUM_DEV                    (1)
@@ -84,7 +80,6 @@
 
 #define PBDRV_CONFIG_HAS_PORT_A (1)
 #define PBDRV_CONFIG_HAS_PORT_B (1)
-#define PBDRV_CONFIG_HAS_PORT_VCC_CONTROL           (1)
 
 #define PBDRV_CONFIG_SYS_CLOCK_RATE 48000000
 #define PBDRV_CONFIG_INIT_ENABLE_INTERRUPTS_ARM     (1)

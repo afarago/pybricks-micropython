@@ -18,7 +18,7 @@ from firmware import create_firmware_blob
 from lwp3.bytecodes import HubKind
 from ev3 import flash_ev3
 from nxt.flash import flash_nxt
-from lwp3.flash import flash_ble
+from lwp3.flash import HubNotFoundError, flash_ble
 from serdev.connect import get_serial_device
 from serdev.pybricks import reboot_to_update_mode_pybricks
 from serdev.spike import reboot_for_update_spike_prime
@@ -46,7 +46,12 @@ def main():
     ).completer = FilesCompleter(allowednames=(".zip", ".bin"))
 
     parser.add_argument(
-        "-n", "--name", metavar="<name>", type=str, help="a custom name for the hub"
+        "-n",
+        "--name",
+        metavar="<name>",
+        type=str,
+        help="a custom name for the hub. Also picks which hub to flash when "
+        "several are attached and running Pybricks",
     )
 
     argcomplete.autocomplete(parser)
@@ -60,32 +65,46 @@ def main():
     print("Unpacking firmware.")
     hub_kind, firmwares = create_firmware_blob(args.firmware, args.name)
 
+    # Reboot into update mode if present. The name picks which hub that is
+    # when several are attached; a hub already in its bootloader is flashed
+    # whatever it used to be called.
+    serial = get_serial_device(hub_kind, args.name)
+
+    if serial and hub_kind == HubKind.TECHNIC_SMALL:
+        sys.exit("SPIKE Essential cannot reboot into update mode automatically.")
+
+    if serial:
+        print("Found serial device. Look for official Pybricks firmware.")
+        did_reboot_pybricks = reboot_to_update_mode_pybricks(serial)
+        if did_reboot_pybricks:
+            print("Rebooted hub into update mode.")
+        else:
+            print("Looking for SPIKE Prime firmware instead.")
+            if reboot_for_update_spike_prime(serial):
+                print("Rebooted hub into update mode.")
+                time.sleep(1.5)
+            else:
+                print("Could not reboot hub into update mode.")
+                sys.exit(1)
+
     # We have a firmware and intended target. Find and flash it.
     if hub_kind in (HubKind.TECHNIC_SMALL, HubKind.TECHNIC_LARGE):
-        # Newer SPIKE Prime hubs can automatically reboot into DFU mode.
-        if hub_kind == HubKind.TECHNIC_LARGE:
-            serial = get_serial_device()
-            if serial:
-                print("Found serial device. Look for official Pybricks firmware.")
-                if reboot_to_update_mode_pybricks(serial):
-                    print("Rebooted hub into update mode.")
-                else:
-                    print("Looking for SPIKE Prime firmware instead.")
-                    if reboot_for_update_spike_prime(serial):
-                        print("Rebooted hub into update mode.")
-                    else:
-                        print("Could not reboot hub into update mode.")
-                        sys.exit(1)
-                # Give the hub some time to reboot into DFU.
-                print("Waiting for hub to reboot into DFU mode.")
-                time.sleep(1.5)
-        # Flash the firmware using DFU.
+        if serial:
+            time.sleep(1.5)
         flash_dfu(firmwares, hub_kind)
     elif hub_kind in [HubKind.BOOST, HubKind.CITY, HubKind.TECHNIC]:
-        asyncio.run(flash_ble(firmwares, hub_kind))
+        try:
+            asyncio.run(flash_ble(firmwares, hub_kind))
+        except HubNotFoundError as ex:
+            sys.exit(str(ex))
     elif hub_kind == HubKind.NXT:
+        if serial:
+            # It takes a long time for samba to come up.
+            time.sleep(16)
         flash_nxt(firmwares)
     elif hub_kind == HubKind.EV3:
+        if serial:
+            time.sleep(4)
         flash_ev3(firmwares)
     else:
         raise ValueError(f"unsupported hub kind: {hub_kind}")

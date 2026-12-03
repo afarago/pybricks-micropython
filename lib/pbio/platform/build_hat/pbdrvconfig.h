@@ -16,10 +16,6 @@
 #define PBDRV_CONFIG_GPIO                           (1)
 #define PBDRV_CONFIG_GPIO_PICO                      (1)
 
-#define PBDRV_CONFIG_IOPORT                         (0)
-#define PBDRV_CONFIG_IOPORT_HAS_UART                (1)
-// TODO: Implement IOPORT driver for Build HAT
-
 #define PBDRV_CONFIG_LED                            (1)
 #define PBDRV_CONFIG_LED_NUM_DEV                    (1)
 #define PBDRV_CONFIG_LED_PWM                        (1)
@@ -54,10 +50,8 @@
 #define PBDRV_CONFIG_HUB_KIND                               0
 #define PBDRV_CONFIG_HUB_VARIANT                            0x0000
 #define PBDRV_CONFIG_USB_MFG_STR                            u"Raspberry Pi"
-#define PBDRV_CONFIG_USB_PROD_STR                           u"Build HAT"
 
 #define PBDRV_CONFIG_HAS_PORT_A                     (1)
 #define PBDRV_CONFIG_HAS_PORT_B                     (1)
 #define PBDRV_CONFIG_HAS_PORT_C                     (1)
 #define PBDRV_CONFIG_HAS_PORT_D                     (1)
-#define PBDRV_CONFIG_HAS_PORT_VCC_CONTROL           (1)

@@ -8,6 +8,8 @@
 #define PBDRV_CONFIG_BUTTON_TEST                            (1)
 
 #define PBDRV_CONFIG_BLUETOOTH                              (1)
+#define PBDRV_CONFIG_BLUETOOTH_LE                           (1)
+#define PBDRV_CONFIG_BLUETOOTH_MAX_MTU_SIZE                 (515)
 #define PBDRV_CONFIG_BLUETOOTH_NUM_PERIPHERALS              (1)
 #define PBDRV_CONFIG_BLUETOOTH_BTSTACK                      (1)
 #define PBDRV_CONFIG_BLUETOOTH_BTSTACK_NUM_LE_HOSTS         (1)
@@ -22,9 +24,6 @@
 
 #define PBDRV_CONFIG_GPIO                                   (1)
 #define PBDRV_CONFIG_GPIO_VIRTUAL                           (1)
-
-#define PBDRV_CONFIG_IOPORT                                 (1)
-#define PBDRV_CONFIG_IOPORT_NUM_DEV                         (6)
 
 #define PBDRV_CONFIG_LED                                    (1)
 #define PBDRV_CONFIG_LED_NUM_DEV                            (0)
@@ -50,4 +49,3 @@
 #define PBDRV_CONFIG_HAS_PORT_D                             (1)
 #define PBDRV_CONFIG_HAS_PORT_E                             (1)
 #define PBDRV_CONFIG_HAS_PORT_F                             (1)
-#define PBDRV_CONFIG_HAS_PORT_VCC_CONTROL                   (1)

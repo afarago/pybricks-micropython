@@ -4,7 +4,187 @@
 
 ## [Unreleased]
 
-[Unreleased]: https://github.com/pybricks/pybricks-micropython/compare/v4.1.0b2...HEAD
+[Unreleased]: https://github.com/pybricks/pybricks-micropython/compare/v4.2.0b1...HEAD
+
+## [4.2.0b1] - 2026-11-26
+
+### Fixed
+- Fixed a buffer overflow on Move Hub when its name is 13 or more characters.
+- Fixed City Hub sometimes not turning on properly after being switched off.
+
+### Added
+- `pybricks.tools.run_task` now returns the result of the coroutine that was run.
+- Added `pybricks.tools.maybe_async` decorator so user-defined async
+  functions can be used in both synchronous and asynchronous code, like
+  built-in methods.
+- Added `reg_len` option to `pybricks.iodevices.I2CDevice` for devices that
+  use 16-bit register addresses.
+
+### Changed
+- `pybricks.iodevices.I2CDevice.write` is no longer limited to 32 bytes of
+  data when `reg` is given.
+
+[4.2.0b1]: https://github.com/pybricks/pybricks-micropython/compare/v4.1.3...v4.2.0b1
+
+## [4.1.3] - 2026-11-06
+
+### Fixed
+- Fixed motors and drivebases starting at an incorrect initial speed if a program
+  was stopped while it was moving ([support#2887]).
+
+[support#2887]: https://github.com/pybricks/support/issues/2887
+[4.1.3]: https://github.com/pybricks/pybricks-micropython/compare/v4.1.2...v4.1.3
+
+## [4.1.2] - 2026-10-25
+
+### Fixed
+- Fixed NXT beeps above about 370 Hz all playing at the same low pitch, which
+  also made them sound much quieter than intended.
+- Fixed NXT USB and Bluetooth stability issues.
+- Fixed Force Sensor methods returning incorrect awaitable types ([support#2867]).
+
+[support#2867]: https://github.com/pybricks/support/issues/2867
+[4.1.2]: https://github.com/pybricks/pybricks-micropython/compare/v4.1.1...v4.1.2
+
+## [4.1.1] - 2026-10-22
+
+### Added
+- Added telemetry for EV3 Touch Sensor and de-bouncing ([support#2849]).
+- Enabled NXT Color Sensor on NXT ports 1, 2 and 3 ([support#2431], [support#2607]).
+
+### Fixed
+- Fixed serial (USB/RFCOMM) race condition that could lead to lost replies to
+  host commands ([support#2855]).
+- Fixed some use cases of old-style NXT Touch Sensors.
+
+[support#2431]: https://github.com/pybricks/support/issues/2431
+[support#2607]: https://github.com/pybricks/support/issues/2607
+[support#2849]: https://github.com/pybricks/support/issues/2849
+[support#2855]: https://github.com/pybricks/support/issues/2855
+[4.1.1]: https://github.com/pybricks/pybricks-micropython/compare/v4.1.0...v4.1.1
+
+## [4.1.0] - 2026-10-12
+
+### Changed
+- Released current version on stable channel without further changes.
+
+[4.1.0]: https://github.com/pybricks/pybricks-micropython/compare/v4.1.0b7...v4.1.0
+
+## [4.1.0b7] - 2026-10-11
+
+### Changed
+- EV3 now identifies as a gamepad instead of a computer over Bluetooth, so
+  that ChromeOS lists it when pairing.
+- Improved EV3 pairing instructions on screen and discoverability.
+
+### Fixed
+- Fixed Technic Hub and City Hub falling back to low download speed ([support#2850]).
+- Fixed pairing with some gamepads.
+
+[support#2850]: https://github.com/pybricks/support/issues/2850
+[4.1.0b7]: https://github.com/pybricks/pybricks-micropython/compare/v4.1.0b6...v4.1.0b7
+
+## [4.1.0b6] - 2026-10-08
+
+### Fixed
+- Fixed `XboxController` failing to pair on Technic Hub while connected to
+  some computers and tablets ([pybricks-micropython#515]).
+- Fixed Technic Hub and City Hub getting stuck or disconnecting when sending
+  a lot of output, such as printing or sensor telemetry, especially while
+  receiving data ([support#2848]).
+- Fixed Move Hub Hub getting stuck or disconnecting when sending
+  a lot of output, such as printing or sensor telemetry, especially while
+  receiving data ([support#2833]).
+
+### Changed
+- Technic Hub no longer disconnects from the computer when connecting to the
+  `XboxController`. The unofficial `stay_connected` argument has been removed.
+
+[support#2833]: https://github.com/pybricks/support/issues/2833
+[support#2848]: https://github.com/pybricks/support/issues/2848
+[pybricks-micropython#515]: https://github.com/pybricks/pybricks-micropython/pull/515
+[4.1.0b6]: https://github.com/pybricks/pybricks-micropython/compare/v4.1.0b5...v4.1.0b6
+
+## [4.1.0b5] - 2026-10-02
+
+### Added
+- Added `pybricks.messaging.HubNetwork` to EV3, Prime, Inventor, Essential Hub.
+- Added hub info view on EV3 to show firmware and hardware version and address.
+- Added hub name to the top of the screen.
+- Added `hsv()` and `detectable_colors()` to the EV3 Color Sensor.
+- Added EV3 color sensor calibration.
+
+### Fixed
+- Fixed EV3 not using the correct MAC address.
+- Fixed NXT Light Sensor not initializing, which also caused EV3 port view to
+  pause indefinitely.
+- Fixed program downloads sometimes getting stuck on Technic, City, and
+  Move Hubs ([support#2833]).
+- Fixed early inactivity shutdown of EV3 when buttons are pressed.
+- Fixed NXT USB stability issues ([support#2831]).
+
+### Changed
+- When sensor telemetry is paused, keep it paused on next boot.
+- When the firmware is updated, only erase storage if the data map has changed
+  in order to preserve Bluetooth settings most of the time.
+
+[support#2831]: https://github.com/pybricks/support/issues/2831
+[support#2833]: https://github.com/pybricks/support/issues/2833
+
+
+## [4.1.0b4] - 2026-09-21
+
+### Added
+- Support for setting a custom hub name when flashing NXT and EV3
+  firmware ([support#2342]).
+- Support coding EV3 with Bluetooth.
+- Support `PlayStationController` on EV3.
+- Added live sensor information for all hubs. Protocol version is 1.7.0.
+
+### Changed
+- Updated MicroPython to v1.29.0.
+- On the Move Hub, `bytes()` and `bytes.find()` now truncate out-of-range
+  values instead of raising `ValueError`.
+- The USB product string now reports the hub name and hub type,
+  e.g. "robot (SPIKE Prime)", instead of a fixed product name. The EV3
+  Bluetooth Classic device name uses the same format. The BLE device name
+  remains just the hub name ([support#2630]).
+- Setting detectable colors is limited to 8 colors per sensor.
+- Numerous Move Hub build size optimizations.
+
+### Fixed
+- Fixed slow broadcasting while observing at the same time ([support#2822]).
+- Fixed slow observing while connected to a computer or app ([support#2822]).
+- Fixed connected remote preventing Move Hub from advertising.
+- Fixed Move Hub not broadcasting while connected to a PC ([support#2826]).
+- Fixed crash when supplying an array of colors to ColorLightMatrix. Also give
+  this device some colors when plugging in.
+- Fixed occasional segfault on EV3 with high data output.
+- Fixed output missing on Technic Hub and City Hub ([support#2814]).
+- Fixed various NXT stability and connectivity issues.
+- Fixed new Prime Hub variant sometimes resetting due to bootloader
+  misconfiguration.
+
+[support#2342]: https://github.com/pybricks/support/issues/2342
+[support#2630]: https://github.com/pybricks/support/issues/2630
+[support#2814]: https://github.com/pybricks/support/issues/2814
+[support#2822]: https://github.com/orgs/pybricks/discussions/2822
+[support#2826]: https://github.com/pybricks/support/issues/2826
+
+[4.1.0b4]: https://github.com/pybricks/pybricks-micropython/compare/v4.1.0b3...v4.1.0b4
+
+## [4.1.0b3] - 2026-08-25
+
+### Changed
+- Combined USB and BLE data flows for faster throughput with less resources.
+- `pybricks.ev3devices.InfraredSensor.keypad` returns a set instead of a list.
+
+### Fixed
+- Fixed stdin buffer being less than nett MTU size, which caused larger stdin
+  values to be rejected ([support#2788]).
+
+[support#2788]: https://github.com/pybricks/support/issues/2788
+[4.1.0b3]: https://github.com/pybricks/pybricks-micropython/compare/v4.1.0b2...v4.1.0b3
 
 ## [4.1.0b2] - 2026-07-14
 

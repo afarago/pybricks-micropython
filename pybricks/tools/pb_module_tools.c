@@ -10,12 +10,14 @@
 #include "py/builtin.h"
 #include "py/gc.h"
 #include "py/mphal.h"
+#include "py/objarray.h"
 #include "py/objmodule.h"
 #include "py/runtime.h"
 #include "py/stream.h"
 
 #include <pbdrv/clock.h>
 
+#include <pbio/cobs.h>
 #include <pbio/int_math.h>
 #include <pbio/util.h>
 #include <pbsys/light.h>
@@ -156,14 +158,13 @@ static mp_obj_t pb_module_tools_read_input_byte(size_t n_args, const mp_obj_t *p
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(pb_module_tools_read_input_byte_obj, 0, pb_module_tools_read_input_byte);
 
-static mp_obj_t pb_module_tools_run_task(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
-    PB_PARSE_ARGS_FUNCTION(n_args, pos_args, kw_args,
-        PB_ARG_DEFAULT_NONE(task));
-
-    // Without args, this function is used to test if the run loop is active.
-    if (task_in == mp_const_none) {
-        return mp_obj_new_bool(run_loop_is_active);
-    }
+/**
+ * Runs a task until completion in a run loop that blocks until done.
+ *
+ * @param [in]  task    The awaitable to run.
+ * @returns             The result of the task.
+ */
+static mp_obj_t pb_module_tools_run_loop(mp_obj_t task) {
 
     // Can only run one loop at a time.
     if (run_loop_is_active) {
@@ -175,22 +176,70 @@ static mp_obj_t pb_module_tools_run_task(size_t n_args, const mp_obj_t *pos_args
 
     if (nlr_push(&nlr) == 0) {
         run_loop_is_active = true;
-        mp_obj_t iterable = mp_getiter(task_in, &iter_buf);
+        mp_obj_t iterable = mp_getiter(task, &iter_buf);
         while (mp_iternext(iterable) != MP_OBJ_STOP_ITERATION) {
             // Keep running system processes.
             MICROPY_VM_HOOK_LOOP
             // Stop on exception such as SystemExit.
-            mp_handle_pending(true);
+            mp_handle_pending(MP_HANDLE_PENDING_CALLBACKS_AND_EXCEPTIONS);
         }
+        mp_obj_t result = MP_STATE_THREAD(stop_iteration_arg);
         nlr_pop();
         run_loop_is_active = false;
+        return result == MP_OBJ_NULL ? mp_const_none : result;
     } else {
         run_loop_is_active = false;
         nlr_jump(nlr.ret_val);
     }
-    return mp_const_none;
+}
+
+static mp_obj_t pb_module_tools_run_task(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
+    PB_PARSE_ARGS_FUNCTION(n_args, pos_args, kw_args,
+        PB_ARG_DEFAULT_NONE(task));
+
+    // Without args, this function is used to test if the run loop is active.
+    if (task_in == mp_const_none) {
+        return mp_obj_new_bool(run_loop_is_active);
+    }
+
+    return pb_module_tools_run_loop(task_in);
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(pb_module_tools_run_task_obj, 0, pb_module_tools_run_task);
+
+/**
+ * Wraps an async function so it can be used in both synchronous and
+ * asynchronous code, like built-in methods. Typically used as a decorator.
+ *
+ * Calling the wrapper calls the wrapped function to get its awaitable. If the
+ * run loop is active, the awaitable is returned so it can be awaited.
+ * Otherwise it is run to completion and its result is returned.
+ */
+typedef struct {
+    mp_obj_base_t base;
+    mp_obj_t func;
+} pb_type_maybe_async_obj_t;
+
+static mp_obj_t pb_type_maybe_async_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
+    mp_arg_check_num(n_args, n_kw, 1, 1, false);
+    pb_type_maybe_async_obj_t *self = mp_obj_malloc(pb_type_maybe_async_obj_t, type);
+    self->func = args[0];
+    return MP_OBJ_FROM_PTR(self);
+}
+
+static mp_obj_t pb_type_maybe_async_call(mp_obj_t self_in, size_t n_args, size_t n_kw, const mp_obj_t *args) {
+    pb_type_maybe_async_obj_t *self = MP_OBJ_TO_PTR(self_in);
+
+    // Arguments are passed on as-is, so this does not allocate.
+    mp_obj_t task = mp_call_function_n_kw(self->func, n_args, n_kw, args);
+    return run_loop_is_active ? task : pb_module_tools_run_loop(task);
+}
+
+// Binds self so it can also be used to decorate methods.
+static MP_DEFINE_CONST_OBJ_TYPE(pb_type_maybe_async,
+    MP_QSTR_maybe_async,
+    MP_TYPE_FLAG_BINDS_SELF,
+    make_new, pb_type_maybe_async_make_new,
+    call, pb_type_maybe_async_call);
 
 // Reset global awaitable state when user program starts.
 void pb_module_tools_init(void) {
@@ -296,6 +345,121 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR(pb_module_tools_hub_menu_obj, 2, pb_module_to
 
 #endif // PYBRICKS_PY_TOOLS_HUB_MENU
 
+#if PYBRICKS_PY_TOOLS_COBS
+
+/**
+ * COBS-encodes a prefix byte and a bytes-like payload and returns the framed
+ * result as bytes.
+ */
+static mp_obj_t pb_module_tools_cobs_encode(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
+    PB_PARSE_ARGS_FUNCTION(n_args, pos_args, kw_args,
+        PB_ARG_REQUIRED(prefix),
+        PB_ARG_REQUIRED(data));
+
+    mp_int_t prefix = pb_obj_get_int(prefix_in);
+    if (prefix < 0 || prefix > UINT8_MAX) {
+        mp_raise_ValueError(MP_ERROR_TEXT("prefix must be 0--255"));
+    }
+
+    mp_buffer_info_t bufinfo;
+    mp_get_buffer_raise(data_in, &bufinfo, MP_BUFFER_READ);
+
+    vstr_t vstr;
+    vstr_init_len(&vstr, PBIO_COBS_ENCODED_BUFFER_SIZE(bufinfo.len));
+    vstr.len = pbio_cobs_encode_prefixed(prefix, bufinfo.buf, bufinfo.len, (uint8_t *)vstr.buf);
+    return mp_obj_new_bytes_from_vstr(&vstr);
+}
+static MP_DEFINE_CONST_FUN_OBJ_KW(pb_module_tools_cobs_encode_obj, 0, pb_module_tools_cobs_encode);
+
+/**
+ * Feeds a chunk of encoded stream data into @p buffer and returns a tuple of
+ * (prefix, payload) tuples for each frame completed by this chunk.
+ *
+ * @p buffer is a user-allocated bytearray that carries the pending (partial)
+ * frame between calls: bytes up to its current length are the pending frame
+ * and its fixed allocation is the capacity. Encoded bytes are copied in
+ * verbatim; each delimiter decodes the pending bytes and rewinds the length
+ * to zero. No reallocation ever happens, so the user can tune the capacity.
+ *
+ * The pending frame is never allowed to fill the buffer completely, so a
+ * completely full buffer can only be a freshly allocated one like
+ * bytearray(64) and is safely treated as empty.
+ */
+static mp_obj_t pb_module_tools_cobs_decode(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
+    PB_PARSE_ARGS_FUNCTION(n_args, pos_args, kw_args,
+        PB_ARG_REQUIRED(buffer),
+        PB_ARG_REQUIRED(data));
+
+    if (!mp_obj_is_type(buffer_in, &mp_type_bytearray)) {
+        mp_raise_TypeError(MP_ERROR_TEXT("buffer must be a bytearray"));
+    }
+    mp_obj_array_t *buffer = MP_OBJ_TO_PTR(buffer_in);
+    const size_t capacity = buffer->len + buffer->free;
+    uint8_t *pending = buffer->items;
+
+    // We never leave the buffer completely full, so this state can only be a
+    // freshly allocated bytearray.
+    if (buffer->len == capacity) {
+        buffer->len = 0;
+        buffer->free = capacity;
+    }
+
+    mp_buffer_info_t bufinfo;
+    mp_get_buffer_raise(data_in, &bufinfo, MP_BUFFER_READ);
+    const uint8_t *data = bufinfo.buf;
+
+    mp_obj_t results = mp_obj_new_list(0, NULL);
+
+    for (size_t i = 0; i < bufinfo.len; i++) {
+        uint8_t byte = data[i];
+
+        if (byte != PBIO_COBS_DELIMITER) {
+            // Raise one byte early: a completely full buffer is reserved to
+            // mean a freshly allocated one, checked on entry above.
+            if (buffer->len + 1 >= capacity) {
+                // Drop the partial frame so the stream can resync later.
+                buffer->len = 0;
+                buffer->free = capacity;
+                mp_raise_ValueError(MP_ERROR_TEXT("buffer full"));
+            }
+            pending[buffer->len++] = byte;
+            buffer->free--;
+            continue;
+        }
+
+        // Delimiter: decode the pending frame. Back-to-back delimiters (an
+        // empty frame body) are tolerated as a resync, like in pbio/usb.
+        size_t frame_len = buffer->len;
+        buffer->len = 0;
+        buffer->free = capacity;
+        if (frame_len == 0) {
+            continue;
+        }
+
+        // Decoded output never exceeds the encoded size, and the prefix byte
+        // is stored separately, so frame_len bytes of capacity always suffice.
+        vstr_t vstr;
+        vstr_init_len(&vstr, frame_len);
+        uint8_t prefix;
+        vstr.len = pbio_cobs_decode_prefixed(pending, frame_len, &prefix, (uint8_t *)vstr.buf, frame_len);
+        if (vstr.len == 0) {
+            // Skip instead of raise for malformed frame.
+            continue;
+        }
+
+        mp_obj_t items[] = {
+            MP_OBJ_NEW_SMALL_INT(prefix),
+            mp_obj_new_bytes_from_vstr(&vstr),
+        };
+        mp_obj_list_append(results, mp_obj_new_tuple(MP_ARRAY_SIZE(items), items));
+    }
+
+    return results;
+}
+static MP_DEFINE_CONST_FUN_OBJ_KW(pb_module_tools_cobs_decode_obj, 0, pb_module_tools_cobs_decode);
+
+#endif // PYBRICKS_PY_TOOLS_COBS
+
 static const mp_rom_map_elem_t tools_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__),    MP_ROM_QSTR(MP_QSTR_tools)                    },
     { MP_ROM_QSTR(MP_QSTR_wait),        MP_ROM_PTR(&pb_module_tools_wait_obj)         },
@@ -304,10 +468,15 @@ static const mp_rom_map_elem_t tools_globals_table[] = {
     // Backwards compatibility with Pybricks 3.x, now moved to pybricks.messaging
     { MP_ROM_QSTR(MP_QSTR_AppData),  MP_ROM_PTR(&pb_type_app_data) },
     #endif // PYBRICKS_PY_MESSAGING_APP_DATA
+    #if PYBRICKS_PY_TOOLS_COBS
+    { MP_ROM_QSTR(MP_QSTR_cobs_encode), MP_ROM_PTR(&pb_module_tools_cobs_encode_obj)  },
+    { MP_ROM_QSTR(MP_QSTR_cobs_decode), MP_ROM_PTR(&pb_module_tools_cobs_decode_obj)  },
+    #endif // PYBRICKS_PY_TOOLS_COBS
     #if PYBRICKS_PY_TOOLS_HUB_MENU
     { MP_ROM_QSTR(MP_QSTR_hub_menu),    MP_ROM_PTR(&pb_module_tools_hub_menu_obj)     },
     #endif // PYBRICKS_PY_TOOLS_HUB_MENU
     { MP_ROM_QSTR(MP_QSTR_run_task),    MP_ROM_PTR(&pb_module_tools_run_task_obj)     },
+    { MP_ROM_QSTR(MP_QSTR_maybe_async), MP_ROM_PTR(&pb_type_maybe_async)          },
     { MP_ROM_QSTR(MP_QSTR_StopWatch),   MP_ROM_PTR(&pb_type_StopWatch)                },
     { MP_ROM_QSTR(MP_QSTR_multitask),   MP_ROM_PTR(&pb_type_Task)                     },
     #if MICROPY_PY_BUILTINS_FLOAT

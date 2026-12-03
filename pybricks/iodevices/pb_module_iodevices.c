@@ -73,6 +73,9 @@ static const mp_rom_map_elem_t iodevices_globals_table[] = {
     #if PYBRICKS_PY_IODEVICES_DC_MOTOR
     { MP_ROM_QSTR(MP_QSTR_DCMotor),          MP_ROM_PTR(&pb_type_DCMotor)                  },
     #endif
+    #if PYBRICKS_PY_IODEVICES_BLUETOOTH_CLASSIC_GAMEPAD
+    { MP_ROM_QSTR(MP_QSTR_BluetoothClassicGamepad), MP_ROM_PTR(&pb_type_iodevices_BluetoothClassicGamepad)     },
+    #endif
     #if PYBRICKS_PY_IODEVICES_I2C_DEVICE
     { MP_ROM_QSTR(MP_QSTR_I2CDevice),        MP_ROM_PTR(&pb_type_i2c_device)               },
     #endif
@@ -102,5 +105,20 @@ const mp_obj_module_t pb_module_iodevices = {
 #if !MICROPY_MODULE_BUILTIN_SUBPACKAGES
 MP_REGISTER_MODULE(MP_QSTR_pybricks_dot_iodevices, pb_module_iodevices);
 #endif
+
+#if PYBRICKS_PY_IODEVICES_BLUETOOTH_CLASSIC_GAMEPAD
+void pb_module_iodevices_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
+
+    // TODO: Update block coding to support both. Alias for now.
+    if (attr == MP_QSTR_XboxController) {
+        attr = MP_QSTR_PlayStationController;
+    }
+
+    if (dest[0] == MP_OBJ_NULL && attr == MP_QSTR_PlayStationController) {
+        dest[0] = pb_function_import_helper(MP_QSTR__extra_iodevices, attr);
+    }
+}
+MP_REGISTER_MODULE_DELEGATION(pb_module_iodevices, pb_module_iodevices_attr);
+#endif // PYBRICKS_PY_IODEVICES_BLUETOOTH_CLASSIC_GAMEPAD
 
 #endif // PYBRICKS_PY_IODEVICES

@@ -8,10 +8,9 @@
 #include <stm32f4xx_hal.h>
 
 #include <pbdrv/clock.h>
-#include <pbdrv/ioport.h>
 #include "pbio/light_matrix.h"
 #include "pbio/version.h"
-#include <pbio/port_interface.h>
+#include <pbio/port.h>
 
 #include "../../drv/adc/adc_stm32_hal.h"
 #include "../../drv/block_device/block_device_w25qxx_stm32.h"
@@ -19,6 +18,7 @@
 #include "../../drv/bluetooth/bluetooth_btstack.h"
 #include "../../drv/button/button_gpio.h"
 #include "../../drv/charger/charger_mp2639a.h"
+#include "../../drv/i2c/i2c_stm32_soft.h"
 #include "../../drv/imu/imu_lsm6ds3tr_c_stm32.h"
 #include "../../drv/led/led_pwm.h"
 #include "../../drv/motor_driver/motor_driver_hbridge_pwm.h"
@@ -212,20 +212,32 @@ void EXTI15_10_IRQHandler(void) {
 
 // I/O ports
 
-const pbdrv_gpio_t pbdrv_ioport_platform_data_vcc_pin = {
+const pbdrv_i2c_stm32_soft_platform_data_t pbdrv_i2c_stm32_soft_platform_data = {
+    .tim = TIM7,
+    // APB1 timer clock: PCLK1 is 48MHz, but since the APB1 prescaler is not 1,
+    // the timer clock is 2 x PCLK1 = 96MHz.
+    .tim_clock_rate = 96000000,
+    .tim_irq = TIM7_IRQn,
+};
+
+void TIM7_IRQHandler(void) {
+    pbdrv_i2c_stm32_soft_handle_timer_irq();
+}
+
+const pbdrv_gpio_t pbio_port_platform_data_vcc_pin = {
     .bank = GPIOC,
     .pin = 7,
 };
 
-const pbdrv_ioport_platform_data_t pbdrv_ioport_platform_data[PBDRV_CONFIG_IOPORT_NUM_DEV] = {
+const pbio_port_platform_data_t pbio_port_platform_data[PBIO_CONFIG_PORT_NUM_DEV] = {
     {
         .port_id = PBIO_PORT_ID_A,
         .motor_driver_index = 0,
-        .i2c_driver_index = PBDRV_IOPORT_INDEX_NOT_AVAILABLE,
+        .i2c_driver_index = 0,
         .uart_driver_index = UART_PORT_A,
         .external_port_index = 0,
         .counter_driver_index = PBDRV_IOPORT_INDEX_NOT_AVAILABLE,
-        .pins = &(pbdrv_ioport_pins_t) {
+        .pins = &(const pbio_port_pins_t) {
             .p5 = { .bank = GPIOC, .pin = 1 },
             .p6 = { .bank = GPIOC, .pin = 0 },
             .uart_buf = { .bank = GPIOB, .pin = 9 },
@@ -237,17 +249,17 @@ const pbdrv_ioport_platform_data_t pbdrv_ioport_platform_data[PBDRV_CONFIG_IOPOR
         #if PBDRV_CONFIG_UART_DEBUG_FIRST_PORT
         .supported_modes = PBIO_PORT_MODE_UART,
         #else // PBDRV_CONFIG_UART_DEBUG_FIRST_PORT
-        .supported_modes = PBIO_PORT_MODE_LEGO_DCM | PBIO_PORT_MODE_UART,
+        .supported_modes = PBIO_PORT_MODE_LEGO_DCM | PBIO_PORT_MODE_UART | PBIO_PORT_MODE_I2C_NXT | PBIO_PORT_MODE_I2C_QWIIC,
         #endif
     },
     {
         .port_id = PBIO_PORT_ID_B,
-        .i2c_driver_index = PBDRV_IOPORT_INDEX_NOT_AVAILABLE,
+        .i2c_driver_index = 1,
         .uart_driver_index = UART_PORT_B,
         .motor_driver_index = 1,
         .external_port_index = 1,
         .counter_driver_index = PBDRV_IOPORT_INDEX_NOT_AVAILABLE,
-        .pins = &(pbdrv_ioport_pins_t) {
+        .pins = &(const pbio_port_pins_t) {
             .p5 = { .bank = GPIOA, .pin = 5 },
             .p6 = { .bank = GPIOA, .pin = 4 },
             .uart_buf = { .bank = GPIOB, .pin = 8 },
@@ -256,7 +268,7 @@ const pbdrv_ioport_platform_data_t pbdrv_ioport_platform_data[PBDRV_CONFIG_IOPOR
             .uart_tx_alt_uart = GPIO_AF7_USART3,
             .uart_rx_alt_uart = GPIO_AF7_USART3,
         },
-        .supported_modes = PBIO_PORT_MODE_LEGO_DCM | PBIO_PORT_MODE_UART,
+        .supported_modes = PBIO_PORT_MODE_LEGO_DCM | PBIO_PORT_MODE_UART | PBIO_PORT_MODE_I2C_NXT | PBIO_PORT_MODE_I2C_QWIIC,
     },
 };
 
@@ -733,7 +745,7 @@ void SystemInit(void) {
     RCC->AHB1ENR |= RCC_AHB1ENR_GPIOAEN | RCC_AHB1ENR_GPIOBEN | RCC_AHB1ENR_GPIOCEN |
         RCC_AHB1ENR_GPIODEN | RCC_AHB1ENR_DMA1EN | RCC_AHB1ENR_DMA2EN;
     RCC->APB1ENR |= RCC_APB1ENR_USART2EN | RCC_APB1ENR_USART3EN | RCC_APB1ENR_UART5EN |
-        RCC_APB1ENR_TIM2EN | RCC_APB1ENR_TIM3EN | RCC_APB1ENR_TIM4EN |
+        RCC_APB1ENR_TIM2EN | RCC_APB1ENR_TIM3EN | RCC_APB1ENR_TIM4EN | RCC_APB1ENR_TIM7EN |
         RCC_APB1ENR_I2C3EN | RCC_APB1ENR_FMPI2C1EN | RCC_APB1ENR_SPI2EN;
     RCC->APB2ENR |= RCC_APB2ENR_TIM8EN | RCC_APB2ENR_ADC1EN | RCC_APB2ENR_SYSCFGEN;
     RCC->AHB2ENR |= RCC_AHB2ENR_OTGFSEN;

@@ -26,7 +26,15 @@
 #define PBDRV_CONFIG_BATTERY_ADC_TEMPERATURE_CH     2
 
 #define PBDRV_CONFIG_BLUETOOTH                      (1)
-#define PBDRV_CONFIG_BLUETOOTH_NUM_CLASSIC_CONNECTIONS (0)
+#define PBDRV_CONFIG_BLUETOOTH_LE                   (1)
+// Brick-to-brick messaging is the only Bluetooth Classic feature here. The
+// host computer connection stays on BLE, so there is no RFCOMM serial server,
+// and there is no hub menu to pair a Classic HID gamepad from. Peers connect
+// by address without pairing, so inquiry scanning is not needed either.
+#define PBDRV_CONFIG_BLUETOOTH_PEER                 (1)
+// Fewer than the baseband ceiling of 7: each link costs a btstack
+// hci_connection_t, which is the dominant static RAM item here.
+#define PBDRV_CONFIG_BLUETOOTH_PEER_MAX_PEERS       (3)
 #define PBDRV_CONFIG_BLUETOOTH_NUM_PERIPHERALS      (2)
 #define PBDRV_CONFIG_BLUETOOTH_MAX_MTU_SIZE         515
 #define PBDRV_CONFIG_BLUETOOTH_BTSTACK              (1)
@@ -66,16 +74,17 @@
 #define PBDRV_CONFIG_GPIO                           (1)
 #define PBDRV_CONFIG_GPIO_STM32                     (1)
 
+#define PBDRV_CONFIG_HARDWARE                       (1)
+#define PBDRV_CONFIG_HARDWARE_STM32                 (1)
+#define PBDRV_CONFIG_I2C                            (1)
+#define PBDRV_CONFIG_I2C_STM32_SOFT                 (1)
+#define PBDRV_CONFIG_I2C_STM32_SOFT_NUM_DEV         (6)
+
 #define PBDRV_CONFIG_IMU                            (1)
 #define PBDRV_CONFIG_IMU_LSM6S3TR_C_STM32           (1)
 #define PBDRV_CONFIG_IMU_LSM6S3TR_C_STM32_SIGN_X    (-1)
 #define PBDRV_CONFIG_IMU_LSM6S3TR_C_STM32_SIGN_Y    (1)
 #define PBDRV_CONFIG_IMU_LSM6S3TR_C_STM32_SIGN_Z    (-1)
-
-#define PBDRV_CONFIG_IOPORT                         (1)
-#define PBDRV_CONFIG_IOPORT_HAS_ADC                 (0)
-#define PBDRV_CONFIG_IOPORT_HAS_UART                (1)
-#define PBDRV_CONFIG_IOPORT_NUM_DEV                 (6)
 
 #define PBDRV_CONFIG_LED                            (1)
 #define PBDRV_CONFIG_LED_NUM_DEV                    (5)
@@ -125,7 +134,6 @@
 #define PBDRV_CONFIG_USB_PID_0                      LEGO_USB_PID_SPIKE_PRIME
 #define PBDRV_CONFIG_USB_PID_1                      LEGO_USB_PID_ROBOT_INVENTOR
 #define PBDRV_CONFIG_USB_MFG_STR                    LEGO_USB_MFG_STR
-#define PBDRV_CONFIG_USB_PROD_STR                   LEGO_USB_PROD_STR_TECHNIC_LARGE_HUB " + Pybricks"
 #define PBDRV_CONFIG_USB_STM32F4                    (1)
 #define PBDRV_CONFIG_USB_STM32F4_HUB_VARIANT_ADDR   0x08007d80
 #define PBDRV_CONFIG_USB_CHARGE_ONLY                (0)
@@ -142,7 +150,6 @@
 #define PBDRV_CONFIG_HAS_PORT_D (1)
 #define PBDRV_CONFIG_HAS_PORT_E (1)
 #define PBDRV_CONFIG_HAS_PORT_F (1)
-#define PBDRV_CONFIG_HAS_PORT_VCC_CONTROL           (1)
 
 #define PBDRV_CONFIG_SYS_CLOCK_RATE 96000000
 #define PBDRV_CONFIG_INIT_ENABLE_INTERRUPTS_ARM (1)
