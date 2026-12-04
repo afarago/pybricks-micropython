@@ -55,7 +55,7 @@ SRC = $(addprefix $(MICROPYTHON_DIR)/, \
 	py/nativeglue.c \
 	py/pairheap.c \
 	py/ringbuf.c \
-	py/stackctrl.c \
+	py/cstack.c \
 	py/argcheck.c \
 	py/warning.c \
 	py/profile.c \

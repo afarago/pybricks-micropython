@@ -162,8 +162,6 @@ const pbdrv_bluetooth_btstack_platform_data_t pbdrv_bluetooth_btstack_platform_d
 void *UMM_MALLOC_CFG_HEAP_ADDR = NULL;
 uint32_t UMM_MALLOC_CFG_HEAP_SIZE = 0;
 
-#endif // PBDRV_CONFIG_BLUETOOTH_BTSTACK
-
 // The 'embedded' main.
 extern void pbsys_main(void);
 

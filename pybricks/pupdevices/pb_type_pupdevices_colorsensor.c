@@ -20,6 +20,7 @@
 #include <pybricks/util_pb/pb_error.h>
 
 #if PYBRICKS_HUB_VIRTUALHUB
+#include <pbio/color_map.h>
 #include "lego_ghost_hub_values.h"
 
 static mp_obj_t lego_ghost_hub_color_obj_from_name(const char *name) {
@@ -89,7 +90,14 @@ static mp_obj_t pupdevices_ColorSensor_make_new(const mp_obj_type_t *type, size_
     pb_type_device_get_data_blocking(MP_OBJ_FROM_PTR(self), LEGO_DEVICE_MODE_PUP_COLOR_SENSOR__RGB_I);
 
     // Save default settings
+    #if PYBRICKS_HUB_VIRTUALHUB
+    self->color_map = pbio_color_map_init_instance(self->device_base.port_id - PBIO_PORT_ID_A);
+    if (self->color_map) {
+        pbio_color_map_set_default(self->color_map);
+    }
+    #else
     self->color_map = pb_color_map_init(self->device_base.port);
+    #endif
 
     return MP_OBJ_FROM_PTR(self);
 }
@@ -120,9 +128,10 @@ static mp_obj_t get_hsv_surface_true(mp_obj_t self_in) {
     mp_obj_t named = lego_ghost_hub_color_obj_from_name(cname);
     if (named != MP_OBJ_NULL) {
         // Return a copy so callers can mutate HSV independently of the constant.
-        pb_type_Color_obj_t *color = pb_type_Color_new_empty();
-        color->hsv = *pb_type_Color_get_hsv(named);
-        return MP_OBJ_FROM_PTR(color);
+        return pb_type_Color_new(pb_type_Color_get_hsv(named));
+    }
+    if (!self_ovr->device_base.lump_dev) {
+        return pb_type_Color_new(PBIO_COLOR_NONE);
     }
     #endif
     pupdevices_ColorSensor_obj_t *self = MP_OBJ_TO_PTR(self_in);
@@ -139,9 +148,10 @@ static mp_obj_t get_hsv_surface_false(mp_obj_t self_in) {
     const char *cname = lego_ghost_hub_value_get_str(self_ovr->device_base.port_id, "color");
     mp_obj_t named = lego_ghost_hub_color_obj_from_name(cname);
     if (named != MP_OBJ_NULL) {
-        pb_type_Color_obj_t *color = pb_type_Color_new_empty();
-        color->hsv = *pb_type_Color_get_hsv(named);
-        return MP_OBJ_FROM_PTR(color);
+        return pb_type_Color_new(pb_type_Color_get_hsv(named));
+    }
+    if (!self_ovr->device_base.lump_dev) {
+        return pb_type_Color_new(PBIO_COLOR_NONE);
     }
     #endif
     pupdevices_ColorSensor_obj_t *self = MP_OBJ_TO_PTR(self_in);
@@ -160,6 +170,9 @@ static mp_obj_t get_color_surface_true(mp_obj_t self_in) {
     if (named != MP_OBJ_NULL) {
         return named;
     }
+    if (!self_ovr->device_base.lump_dev) {
+        return mp_const_none;
+    }
     #endif
     pupdevices_ColorSensor_obj_t *self = MP_OBJ_TO_PTR(self_in);
     pbio_color_t matched;
@@ -176,6 +189,9 @@ static mp_obj_t get_color_surface_false(mp_obj_t self_in) {
     mp_obj_t named = lego_ghost_hub_color_obj_from_name(cname);
     if (named != MP_OBJ_NULL) {
         return named;
+    }
+    if (!self_ovr->device_base.lump_dev) {
+        return mp_const_none;
     }
     #endif
     pupdevices_ColorSensor_obj_t *self = MP_OBJ_TO_PTR(self_in);

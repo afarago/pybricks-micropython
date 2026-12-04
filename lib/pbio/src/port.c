@@ -22,6 +22,31 @@
 
 #include <pbsys/telemetry.h>
 
+#if PBDRV_CONFIG_MOTOR_DRIVER_VIRTUAL_SIMULATION
+#include <string.h>
+#include "../../platform/virtual_hub/lego_ghost_hub_ports.h"
+#include "../../platform/virtual_hub/lego_ghost_hub_values.h"
+
+static pbio_color_t virtual_hub_color_from_name(const char *name) {
+    if (!name || !*name) {
+        return PBIO_COLOR_ENCODE(0, 0, 0);
+    }
+    if (strcmp(name, "RED") == 0) return PBIO_COLOR_ENCODE(0, 100, 100);
+    if (strcmp(name, "ORANGE") == 0) return PBIO_COLOR_ENCODE(30, 100, 100);
+    if (strcmp(name, "YELLOW") == 0) return PBIO_COLOR_ENCODE(60, 100, 100);
+    if (strcmp(name, "GREEN") == 0) return PBIO_COLOR_ENCODE(120, 100, 100);
+    if (strcmp(name, "CYAN") == 0) return PBIO_COLOR_ENCODE(180, 100, 100);
+    if (strcmp(name, "BLUE") == 0) return PBIO_COLOR_ENCODE(240, 100, 100);
+    if (strcmp(name, "VIOLET") == 0 || strcmp(name, "PURPLE") == 0) return PBIO_COLOR_ENCODE(280, 100, 100);
+    if (strcmp(name, "MAGENTA") == 0 || strcmp(name, "PINK") == 0) return PBIO_COLOR_ENCODE(330, 100, 100);
+    if (strcmp(name, "BROWN") == 0) return PBIO_COLOR_ENCODE(20, 80, 50);
+    if (strcmp(name, "GRAY") == 0 || strcmp(name, "GREY") == 0) return PBIO_COLOR_ENCODE(0, 0, 50);
+    if (strcmp(name, "WHITE") == 0) return PBIO_COLOR_ENCODE(0, 0, 100);
+    if (strcmp(name, "BLACK") == 0) return PBIO_COLOR_ENCODE(0, 0, 10);
+    return PBIO_COLOR_ENCODE(0, 0, 0);
+}
+#endif
+
 #define DEBUG 0
 #if DEBUG
 #include <stdio.h>
@@ -942,12 +967,67 @@ pbsys_telemetry_error_t pbio_port_get_telemetry(uint8_t index, pbsys_telemetry_p
         *size = sizeof(uint32_t) + sizeof(uint16_t) + sizeof(uint8_t);
         return PBSYS_TELEMETRY_SUCCESS;
     } else if (port->mode == PBIO_PORT_MODE_QUADRATURE) {
+        #if PBDRV_CONFIG_MOTOR_DRIVER_VIRTUAL_SIMULATION
+        uint16_t type_id = lego_ghost_hub_port_type_id(port->pdata->port_id);
+        if (type_id == 0) {
+            tel->id = LEGO_DEVICE_TYPE_ID_NONE;
+            tel->mode = 0;
+            *size = 0;
+            return PBSYS_TELEMETRY_SUCCESS;
+        }
+        tel->id = type_id;
+        tel->mode = 0;
+        pbio_port_id_t port_id = port->pdata->port_id;
+        if (type_id == LEGO_DEVICE_TYPE_ID_SPIKE_COLOR_SENSOR || type_id == LEGO_DEVICE_TYPE_ID_COLOR_DIST_SENSOR) {
+            const uint32_t payload_size = 2 * sizeof(uint8_t) + 2 * sizeof(uint32_t);
+            if (*size < payload_size) {
+                return PBSYS_TELEMETRY_ERROR_NO_ROOM;
+            }
+            float refl = lego_ghost_hub_value_get(port_id, "reflection", 0.0f);
+            float amb = lego_ghost_hub_value_get(port_id, "ambient", 0.0f);
+            tel->payload[0] = (uint8_t)(refl < 0 ? 0 : (refl > 100 ? 100 : refl));
+            tel->payload[1] = (uint8_t)(amb < 0 ? 0 : (amb > 100 ? 100 : amb));
+            pbio_color_t c = virtual_hub_color_from_name(lego_ghost_hub_value_get_str(port_id, "color"));
+            pbio_set_uint32_le(&tel->payload[2], c);
+            pbio_set_uint32_le(&tel->payload[6], c);
+            *size = payload_size;
+            return PBSYS_TELEMETRY_SUCCESS;
+        }
+        if (type_id == LEGO_DEVICE_TYPE_ID_SPIKE_ULTRASONIC_SENSOR) {
+            if (*size < sizeof(uint16_t)) {
+                return PBSYS_TELEMETRY_ERROR_NO_ROOM;
+            }
+            float dist_mm = lego_ghost_hub_value_get(port_id, "distance", 2000.0f);
+            uint16_t mm = (uint16_t)(dist_mm < 0 ? 0 : (dist_mm > 65535.0f ? 65535.0f : dist_mm));
+            pbio_set_uint16_le(&tel->payload[0], mm);
+            *size = sizeof(uint16_t);
+            return PBSYS_TELEMETRY_SUCCESS;
+        }
+        if (type_id == LEGO_DEVICE_TYPE_ID_SPIKE_FORCE_SENSOR) {
+            if (*size < 2 * sizeof(uint16_t)) {
+                return PBSYS_TELEMETRY_ERROR_NO_ROOM;
+            }
+            float force_n = lego_ghost_hub_value_get(port_id, "force", 0.0f);
+            float dist_mm = lego_ghost_hub_value_has(port_id, "distance")
+                ? lego_ghost_hub_value_get(port_id, "distance", 0.0f)
+                : (lego_ghost_hub_value_get(port_id, "touched", 0.0f) >= 0.5f ? 0.2f : 0.0f);
+            uint16_t mn = (uint16_t)(force_n < 0 ? 0 : force_n * 1000.0f);
+            uint16_t um = (uint16_t)(dist_mm < 0 ? 0 : dist_mm * 1000.0f);
+            pbio_set_uint16_le(&tel->payload[0], mn);
+            pbio_set_uint16_le(&tel->payload[2], um);
+            *size = 2 * sizeof(uint16_t);
+            return PBSYS_TELEMETRY_SUCCESS;
+        }
+        *size = 0;
+        return PBSYS_TELEMETRY_SUCCESS;
+        #else
         // If motor detection failed but it is a quadrature port, it is a motor
         // port with no device.
         tel->id = LEGO_DEVICE_TYPE_ID_NONE;
         tel->mode = 0;
         *size = 0;
         return PBSYS_TELEMETRY_SUCCESS;
+        #endif
     }
 
     // Allows visualizer to mark port as custom port mode.

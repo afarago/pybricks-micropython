@@ -202,7 +202,7 @@ ifneq (,$(findstring emcc,$(CC)))
 CFLAGS += -include stdint.h -D__int32_t=int32_t -D__uint32_t=uint32_t -D__uint8_t=uint8_t -Wno-error -std=gnu11
 LDFLAGS += -s WASM=1 -s MODULARIZE=1 -s EXPORT_NAME=PybricksWasm -s EXPORT_ES6=1 -s ASYNCIFY=1 -s ALLOW_MEMORY_GROWTH=1 \
            -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","getValue","setValue","FS","callMain"]' \
-           -s EXPORTED_FUNCTIONS='["_main","_free","_malloc","_lego_ghost_hub_values_set","_lego_ghost_hub_stdin_write","_lego_ghost_hub_ports_set","_pbdrv_motor_simulation_get_angle","_pbdrv_motor_simulation_get_speed","_pbdrv_motor_simulation_set_angle","_pbsys_main_stop_program"]' \
+           -s EXPORTED_FUNCTIONS='["_main","_free","_malloc","_lego_ghost_hub_values_set","_lego_ghost_hub_stdin_write","_lego_ghost_hub_ports_set","_lego_ghost_hub_set_fast_exec_export","_lego_ghost_hub_telemetry_set_level","_lego_ghost_hub_drivebase_is_active","_lego_ghost_hub_drivebase_get_state","_lego_ghost_hub_drivebase_trace_reset","_lego_ghost_hub_drivebase_trace_get_pose","_pbdrv_motor_simulation_get_angle","_pbdrv_motor_simulation_get_speed","_pbdrv_motor_simulation_set_angle","_pbsys_main_stop_program"]' \
            -s STACK_SIZE=1048576 -s INITIAL_MEMORY=16777216
 else ifeq ($(UNAME_S),Linux)
 LDFLAGS += -Wl,-Map=$@.map,--cref -Wl,--gc-sections

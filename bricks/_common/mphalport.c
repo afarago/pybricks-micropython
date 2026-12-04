@@ -19,9 +19,32 @@
 #include "py/mpconfig.h"
 #include "py/stream.h"
 
+#if defined(__EMSCRIPTEN__)
+#include "lego_ghost_hub_runtime.h"
+#include <pbio/config.h>
+#include <pbio/os.h>
+#endif
+
 // Core delay function that does an efficient sleep and may switch thread context.
 // We must have the GIL.
 void mp_hal_delay_ms(mp_uint_t Delay) {
+    #if defined(__EMSCRIPTEN__)
+    if (lego_ghost_hub_fast_exec_enabled()) {
+        uint32_t remaining = (uint32_t)Delay;
+        while (remaining > 0) {
+            uint32_t step = PBIO_CONFIG_CONTROL_LOOP_TIME_MS;
+            if (step > remaining) {
+                step = remaining;
+            }
+            lego_ghost_hub_fast_exec_advance_ms(step);
+            remaining -= step;
+            pbio_os_request_poll();
+            while (pbio_os_run_processes_once()) {
+            }
+        }
+        return;
+    }
+    #endif
     // Use systick counter to do the delay
     uint32_t start = pbdrv_clock_get_ms();
     // Wraparound of tick is taken care of by 2's complement arithmetic.

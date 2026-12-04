@@ -20,6 +20,16 @@
 
 #include <pbsys/config.h>
 
+#if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+
+EM_JS(void, pybricks_wasm_notify_telemetry, (const uint8_t *data, uint32_t size), {
+    if (typeof Module !== 'undefined' && typeof Module.onTelemetry === 'function') {
+        Module.onTelemetry(HEAPU8.slice(data, data + size));
+    }
+});
+#endif
+
 #define BUFFER_SIZE (PBIO_SERIAL_MAX_ENCODED_PACKET_SIZE)
 
 pbio_error_t pbdrv_usb_wait_until_configured(pbio_os_state_t *state) {
@@ -52,6 +62,10 @@ pbio_error_t pbdrv_usb_tx_message(pbio_os_state_t *state, const uint8_t *data, u
     if (msg[0] == PBIO_PYBRICKS_EVENT_WRITE_STDOUT) {
         int ret = write(STDOUT_FILENO, &msg[1], msg_size - 1);
         (void)ret;
+    } else if (msg[0] == PBIO_PYBRICKS_EVENT_WRITE_TELEMETRY && msg_size > 1) {
+        #if defined(__EMSCRIPTEN__)
+        pybricks_wasm_notify_telemetry(&msg[1], msg_size - 1);
+        #endif
     }
 
     #ifdef PBDRV_CONFIG_RPROC_VIRTUAL

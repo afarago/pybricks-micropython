@@ -282,6 +282,8 @@ PBIO_SRC_C += lib/pbio/platform/virtual_hub/lego_ghost_hub_ports.c
 PBIO_SRC_C += lib/pbio/platform/virtual_hub/lego_ghost_hub_values.c
 PBIO_SRC_C += lib/pbio/platform/virtual_hub/lego_ghost_hub_imu.c
 PBIO_SRC_C += lib/pbio/platform/virtual_hub/lego_ghost_hub_frames.c
+PBIO_SRC_C += lib/pbio/platform/virtual_hub/lego_ghost_hub_drivebase_trace.c
+PBIO_SRC_C += lib/pbio/platform/virtual_hub/lego_ghost_hub_runtime.c
 PBIO_SRC_C += lib/pbio/drv/imu/imu_virtual.c
 endif
 # MicroPython math library

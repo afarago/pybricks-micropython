@@ -131,15 +131,26 @@ uint32_t pbdrv_clock_get_us(void) {
 #elif defined(__EMSCRIPTEN__)
 #include <emscripten.h>
 
+#include "lego_ghost_hub_runtime.h"
+
 uint32_t pbdrv_clock_get_ms(void) {
+    if (lego_ghost_hub_fast_exec_enabled()) {
+        return lego_ghost_hub_fast_exec_clock_ms();
+    }
     return (uint32_t)emscripten_get_now();
 }
 
 uint32_t pbdrv_clock_get_100us(void) {
+    if (lego_ghost_hub_fast_exec_enabled()) {
+        return lego_ghost_hub_fast_exec_clock_ms() * 10U;
+    }
     return (uint32_t)(emscripten_get_now() * 10.0);
 }
 
 uint32_t pbdrv_clock_get_us(void) {
+    if (lego_ghost_hub_fast_exec_enabled()) {
+        return lego_ghost_hub_fast_exec_clock_ms() * 1000U;
+    }
     return (uint32_t)(emscripten_get_now() * 1000.0);
 }
 

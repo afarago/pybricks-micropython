@@ -16,6 +16,21 @@
 #include <pybricks/util_mp/pb_obj_helper.h>
 #include <pybricks/util_pb/pb_error.h>
 
+#if PYBRICKS_HUB_VIRTUALHUB
+#include "lego_ghost_hub_values.h"
+
+static void virtual_hub_get_force(pbio_port_id_t port_id, int32_t *force, int32_t *distance) {
+    *force = (int32_t)(lego_ghost_hub_value_get(port_id, "force", 0.0f) * 1000.0f);
+    if (lego_ghost_hub_value_has(port_id, "distance")) {
+        *distance = (int32_t)(lego_ghost_hub_value_get(port_id, "distance", 0.0f) * 1000.0f);
+    } else if (lego_ghost_hub_value_has(port_id, "touched")) {
+        *distance = lego_ghost_hub_value_get(port_id, "touched", 0.0f) >= 0.5f ? 200 : 0;
+    } else {
+        *distance = *force > 0 ? 200 : 0;
+    }
+}
+#endif
+
 // Class structure for ForceSensor
 typedef struct _pupdevices_ForceSensor_obj_t {
     pb_type_device_obj_base_t device_base;
@@ -36,7 +51,15 @@ static mp_obj_t get_touched(mp_obj_t self_in) {
     pupdevices_ForceSensor_obj_t *self = MP_OBJ_TO_PTR(self_in);
     int32_t force;
     int32_t distance;
+    #if PYBRICKS_HUB_VIRTUALHUB
+    if (!self->device_base.lump_dev) {
+        virtual_hub_get_force(self->device_base.port_id, &force, &distance);
+    } else {
+        pb_assert(pbio_port_lump_get_force(self->device_base.lump_dev, &force, &distance));
+    }
+    #else
     pb_assert(pbio_port_lump_get_force(self->device_base.lump_dev, &force, &distance));
+    #endif
     mp_obj_t result = mp_obj_new_bool(distance > 100);
     return pb_type_async_return_result(result, &self->device_base.last_awaitable);
 }
@@ -47,7 +70,15 @@ static mp_obj_t get_force(mp_obj_t self_in) {
     pupdevices_ForceSensor_obj_t *self = MP_OBJ_TO_PTR(self_in);
     int32_t force;
     int32_t distance;
+    #if PYBRICKS_HUB_VIRTUALHUB
+    if (!self->device_base.lump_dev) {
+        virtual_hub_get_force(self->device_base.port_id, &force, &distance);
+    } else {
+        pb_assert(pbio_port_lump_get_force(self->device_base.lump_dev, &force, &distance));
+    }
+    #else
     pb_assert(pbio_port_lump_get_force(self->device_base.lump_dev, &force, &distance));
+    #endif
     mp_obj_t result = pb_obj_new_fraction(force, 1000);
     return pb_type_async_return_result(result, &self->device_base.last_awaitable);
 }
@@ -58,7 +89,15 @@ static mp_obj_t get_distance(mp_obj_t self_in) {
     pupdevices_ForceSensor_obj_t *self = MP_OBJ_TO_PTR(self_in);
     int32_t force;
     int32_t distance;
+    #if PYBRICKS_HUB_VIRTUALHUB
+    if (!self->device_base.lump_dev) {
+        virtual_hub_get_force(self->device_base.port_id, &force, &distance);
+    } else {
+        pb_assert(pbio_port_lump_get_force(self->device_base.lump_dev, &force, &distance));
+    }
+    #else
     pb_assert(pbio_port_lump_get_force(self->device_base.lump_dev, &force, &distance));
+    #endif
     mp_obj_t result = pb_obj_new_fraction(distance, 1000);
     return pb_type_async_return_result(result, &self->device_base.last_awaitable);
 }
@@ -78,7 +117,15 @@ static mp_obj_t get_pressed(size_t n_args, const mp_obj_t *pos_args, mp_map_t *k
 
     int32_t force;
     int32_t distance;
+    #if PYBRICKS_HUB_VIRTUALHUB
+    if (!self->device_base.lump_dev) {
+        virtual_hub_get_force(self->device_base.port_id, &force, &distance);
+    } else {
+        pb_assert(pbio_port_lump_get_force(self->device_base.lump_dev, &force, &distance));
+    }
+    #else
     pb_assert(pbio_port_lump_get_force(self->device_base.lump_dev, &force, &distance));
+    #endif
     mp_obj_t result = mp_obj_new_bool(force > pressed_threshold);
     return pb_type_async_return_result(result, &self->device_base.last_awaitable);
 }

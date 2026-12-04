@@ -326,7 +326,7 @@ MP_DEFINE_CONST_OBJ_TYPE(pb_type_iodevices_PUPDevice,
 #include "py/runtime.h"
 
 #include <lego/lump.h>
-#include <pbio/port_interface.h>
+#include <pbio/port.h>
 
 #include "iodevices.h"
 

@@ -1236,4 +1236,19 @@ pbio_error_t pbio_drivebase_spike_steering_to_tank(int32_t speed, int32_t steeri
 
 #endif // PBIO_CONFIG_DRIVEBASE_SPIKE
 
+bool pbio_drivebase_is_active(uint8_t index) {
+    if (index >= PBIO_CONFIG_NUM_DRIVEBASES) {
+        return false;
+    }
+    return pbio_drivebase_update_loop_is_running(&drivebases[index]);
+}
+
+pbio_error_t pbio_drivebase_get_by_index(uint8_t index, pbio_drivebase_t **db_out) {
+    if (!db_out || index >= PBIO_CONFIG_NUM_DRIVEBASES) {
+        return PBIO_ERROR_INVALID_ARG;
+    }
+    *db_out = &drivebases[index];
+    return PBIO_SUCCESS;
+}
+
 #endif // PBIO_CONFIG_NUM_DRIVEBASES > 0

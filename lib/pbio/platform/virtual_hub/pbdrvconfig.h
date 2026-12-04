@@ -5,9 +5,15 @@
 #define PBDRV_CONFIG_BATTERY_TEST                           (1)
 
 #define PBDRV_CONFIG_BLOCK_DEVICE                           (1)
+#if defined(__EMSCRIPTEN__) || defined(__APPLE__)
+// Match SPIKE Prime / Robot Inventor Hub RAM size (272 KB)
+#define PBDRV_CONFIG_BLOCK_DEVICE_RAM_SIZE                  ((256 + 16) * 1024)
+#define PBDRV_CONFIG_BLOCK_DEVICE_TEST                      (1)
+#else
 #define PBDRV_CONFIG_BLOCK_DEVICE_RAM_SIZE                  (1 * 1024 * 1024)
 #define PBDRV_CONFIG_BLOCK_DEVICE_VIRTUAL                   (1)
 #define PBDRV_CONFIG_BLOCK_DEVICE_VIRTUAL_SIZE              (1 * 1024 * 1024 * 3 / 4)
+#endif
 
 // Use Bluetooth simulation locally.
 #if !defined(PBDRV_CONFIG_RUN_ON_CI) && !defined(__EMSCRIPTEN__)
