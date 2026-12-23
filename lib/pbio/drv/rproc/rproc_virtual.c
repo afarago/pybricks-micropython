@@ -54,6 +54,14 @@ uint32_t pdrv_rproc_virtual_get_button_state(void) {
     return button_state;
 }
 
+#if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+EMSCRIPTEN_KEEPALIVE
+void lego_ghost_hub_buttons_set(uint32_t mask) {
+    button_state = mask;
+}
+#endif
+
 static pbio_error_t pdrv_rproc_virtual_process_thread(pbio_os_state_t *state, void *context) {
 
     static pbio_os_timer_t timer;

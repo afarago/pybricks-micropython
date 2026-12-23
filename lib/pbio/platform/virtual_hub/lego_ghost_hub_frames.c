@@ -15,6 +15,8 @@
 #include "py/bc.h"
 #include "py/profile.h"
 #include "lego_ghost_hub_frames.h"
+#include <pbsys/host.h>
+#include <pbsys/status.h>
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten.h>
@@ -59,6 +61,29 @@ void report_frame(int line, const char *function, int *call_stack, int stack_dep
     js_bridge_report_frame(line, function, call_stack, stack_depth);
 }
 
+static volatile bool pause_requested = false;
+static int last_trace_line = 0;
+static const char *last_trace_func = "<module>";
+static int last_trace_stack[64];
+static int last_trace_depth = 0;
+
+#if defined(__EMSCRIPTEN__)
+EMSCRIPTEN_KEEPALIVE
+void lego_ghost_hub_request_pause(int enabled) {
+    pause_requested = (enabled != 0);
+}
+#endif
+
+void lego_ghost_hub_check_pause(void) {
+    if (!pause_requested) {
+        return;
+    }
+    pause_requested = false;
+    if (last_trace_line > 0) {
+        report_frame(last_trace_line, last_trace_func, last_trace_stack, last_trace_depth);
+    }
+}
+
 #if MICROPY_PY_SYS_SETTRACE
 static mp_obj_t lego_ghost_hub_trace_callback(mp_obj_t frame_obj, mp_obj_t event_obj, mp_obj_t arg_obj);
 static MP_DEFINE_CONST_FUN_OBJ_3(lego_ghost_hub_trace_callback_obj, lego_ghost_hub_trace_callback);
@@ -71,7 +96,8 @@ static mp_obj_t lego_ghost_hub_trace_callback(mp_obj_t frame_obj, mp_obj_t event
     }
 
     qstr event = mp_obj_str_get_qstr(event_obj);
-    if (event == MP_QSTR_line || event == MP_QSTR_call || event == MP_QSTR_return) {
+    // No "return" events: they repeat the last line, so a debugger would stop on it twice.
+    if (event == MP_QSTR_line || event == MP_QSTR_call) {
         int line = (int)frame->lineno;
         const char *func_name = "<module>";
         if (frame->code && frame->code->rc) {
@@ -93,6 +119,16 @@ static mp_obj_t lego_ghost_hub_trace_callback(mp_obj_t frame_obj, mp_obj_t event
             call_stack[i] = temp_stack[stack_depth - 1 - i];
         }
 
+        last_trace_line = line;
+        last_trace_func = func_name;
+        last_trace_depth = stack_depth;
+        memcpy(last_trace_stack, call_stack, (size_t)stack_depth * sizeof(int));
+
+        // The debugger may pause here: send what was printed so far first.
+        while (!pbsys_host_tx_is_idle() && !pbsys_status_test(PBIO_PYBRICKS_STATUS_SHUTDOWN_REQUEST)) {
+            MICROPY_VM_HOOK_LOOP;
+        }
+
         report_frame(line, func_name, call_stack, stack_depth);
     }
 
@@ -101,6 +137,9 @@ static mp_obj_t lego_ghost_hub_trace_callback(mp_obj_t frame_obj, mp_obj_t event
 #endif
 
 void lego_ghost_hub_frames_reset(void) {
+    pause_requested = false;
+    last_trace_line = 0;
+    last_trace_depth = 0;
     #if MICROPY_PY_SYS_SETTRACE
     mp_prof_settrace(MP_OBJ_NULL);
     #endif

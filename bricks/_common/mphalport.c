@@ -20,6 +20,7 @@
 #include "py/stream.h"
 
 #if defined(__EMSCRIPTEN__)
+#include "lego_ghost_hub_frames.h"
 #include "lego_ghost_hub_runtime.h"
 #include <pbio/config.h>
 #include <pbio/os.h>
@@ -53,6 +54,9 @@ void mp_hal_delay_ms(mp_uint_t Delay) {
         // raise an exception, switch threads or enter sleep mode (waiting for
         // (at least) the SysTick interrupt).
         mp_event_wait_indefinite();
+        #if defined(__EMSCRIPTEN__)
+        lego_ghost_hub_check_pause();
+        #endif
     } while (pbdrv_clock_get_ms() - start < Delay);
 }
 

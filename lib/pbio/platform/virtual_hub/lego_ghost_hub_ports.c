@@ -20,6 +20,16 @@ static uint16_t port_type_ids[LEGO_GHOST_HUB_NUM_PORTS];
 // the (empty-env) defaults, since the browser has no env var or live file.
 static bool ports_set_via_js = false;
 
+EM_JS(int, js_bridge_on_port_requested, (int port_index, int requested_type_id, int current_type_id), {
+    if (typeof Module !== 'undefined' && typeof Module.onPortRequested === 'function') {
+        var res = Module.onPortRequested(port_index, requested_type_id, current_type_id);
+        if (typeof res === 'number' && !isNaN(res)) {
+            return res | 0;
+        }
+    }
+    return current_type_id | 0;
+});
+
 EMSCRIPTEN_KEEPALIVE
 void lego_ghost_hub_ports_set(uint8_t port_index, uint16_t type_id)
 {
@@ -163,6 +173,28 @@ uint16_t lego_ghost_hub_port_type_id(pbio_port_id_t port_id)
     {
         return 0;
     }
+    return port_type_ids[idx];
+}
+
+uint16_t lego_ghost_hub_port_request_type_id(pbio_port_id_t port_id, uint16_t requested_type_id)
+{
+    lego_ghost_hub_ports_ensure_loaded();
+    int idx = (int)port_id - (int)PBIO_PORT_ID_A;
+    if (idx < 0 || idx >= LEGO_GHOST_HUB_NUM_PORTS)
+    {
+        return 0;
+    }
+    uint16_t current = port_type_ids[idx];
+#if defined(__EMSCRIPTEN__)
+    uint16_t next = (uint16_t)js_bridge_on_port_requested(idx, (int)requested_type_id, (int)current);
+    if (next != current)
+    {
+        port_type_ids[idx] = next;
+        ports_set_via_js = true;
+    }
+#else
+    (void)requested_type_id;
+#endif
     return port_type_ids[idx];
 }
 

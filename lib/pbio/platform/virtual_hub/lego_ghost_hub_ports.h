@@ -24,6 +24,12 @@ void lego_ghost_hub_ports_reload(void);
  */
 uint16_t lego_ghost_hub_port_type_id(pbio_port_id_t port_id);
 
+/**
+ * Ask JS (`Module.onPortRequested(portIndex, requestedTypeId, currentTypeId)`)
+ * whether to attach/switch a device on `port_id`. Returns the resulting type id.
+ */
+uint16_t lego_ghost_hub_port_request_type_id(pbio_port_id_t port_id, uint16_t requested_type_id);
+
 /** True if type_id is a known encoded / DC motor PUP id. */
 bool lego_ghost_hub_type_is_motor(uint16_t type_id);
 

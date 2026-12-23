@@ -26,6 +26,7 @@
 #include <pybricks/util_mp/pb_kwarg_helper.h>
 
 #if PYBRICKS_HUB_VIRTUALHUB
+#include "lego_ghost_hub_ports.h"
 #include "lego_ghost_hub_values.h"
 #endif
 
@@ -98,6 +99,12 @@ static mp_obj_t pb_type_Motor_make_new(const mp_obj_type_t *type, size_t n_args,
     // Get the port instance.
     pbio_port_t *port;
     pb_assert(pbio_port_get_port(port_id, &port));
+
+    #if PYBRICKS_HUB_VIRTUALHUB
+    if (!lego_ghost_hub_type_is_motor(lego_ghost_hub_port_type_id(port_id))) {
+        lego_ghost_hub_port_request_type_id(port_id, (uint16_t)LEGO_DEVICE_TYPE_ID_SPIKE_L_MOTOR);
+    }
+    #endif
 
     // Activate motor or LEGO mode.
     if (pbio_port_set_mode(port, PBIO_PORT_MODE_QUADRATURE) != PBIO_SUCCESS) {

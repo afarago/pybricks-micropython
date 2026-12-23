@@ -313,6 +313,9 @@ lego_device_type_id_t pb_type_device_init_class(pb_type_device_obj_base_t *self,
     // No LUMP UART on virtualhub: attach typed sensors from LEGO_GHOST_HUB_PORTS.
     {
         uint16_t configured = lego_ghost_hub_port_type_id(port_id);
+        if (valid_id != LEGO_DEVICE_TYPE_ID_ANY_LUMP_UART && (configured == 0 || (uint16_t)valid_id != configured)) {
+            configured = lego_ghost_hub_port_request_type_id(port_id, (uint16_t)valid_id);
+        }
         if (configured == 0) {
             pb_assert(PBIO_ERROR_NO_DEV);
         }

@@ -31,6 +31,11 @@ void lego_ghost_hub_frames_reset(void);
  */
 void lego_ghost_hub_frames_init(void);
 
+/**
+ * Checks if JS requested an immediate pause (e.g. while inside `wait()`).
+ */
+void lego_ghost_hub_check_pause(void);
+
 #ifdef __cplusplus
 }
 #endif

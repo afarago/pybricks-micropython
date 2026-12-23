@@ -67,7 +67,7 @@ const pbio_port_platform_data_t pbio_port_platform_data[PBIO_CONFIG_PORT_NUM_DEV
         .i2c_driver_index = PBDRV_IOPORT_INDEX_NOT_AVAILABLE,
         .uart_driver_index = PBDRV_IOPORT_INDEX_NOT_AVAILABLE,
         .pins = NULL,
-        .supported_modes = 0,
+        .supported_modes = PBIO_PORT_MODE_QUADRATURE,
     },
     {
         .port_id = PBIO_PORT_ID_E,
