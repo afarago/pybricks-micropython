@@ -17,9 +17,10 @@ extern "C" {
  * @param line Current 1-based source line number.
  * @param function Name of the current function (or "<module>").
  * @param call_stack Array of source line numbers in the call stack from root to current.
+ * @param call_stack_funcs Array of function names corresponding to call_stack entries.
  * @param stack_depth Number of frames in the call stack.
  */
-void report_frame(int line, const char *function, int *call_stack, int stack_depth);
+void report_frame(int line, const char *function, int *call_stack, const char **call_stack_funcs, int stack_depth);
 
 /**
  * Resets the frame tracking state.

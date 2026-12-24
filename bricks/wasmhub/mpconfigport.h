@@ -8,9 +8,6 @@
 #define PYBRICKS_HUB_NAME                       "virtualhub"
 #define PYBRICKS_HUB_VIRTUALHUB                 (1)
 #define PYBRICKS_HUB_CLASS_NAME_ALIAS           (MP_QSTR_EV3Brick)
-#ifndef PYBRICKS_HUB_CLASS_NAME_ALIAS2
-#define PYBRICKS_HUB_CLASS_NAME_ALIAS2          (MP_QSTR_PrimeHub)
-#endif
 
 // Pybricks modules
 #define PYBRICKS_PY_COMMON                      (1)

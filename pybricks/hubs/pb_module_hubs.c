@@ -18,8 +18,13 @@ static const mp_rom_map_elem_t hubs_globals_table[] = {
     #ifdef PYBRICKS_HUB_CLASS_NAME_ALIAS
     { MP_ROM_QSTR(PYBRICKS_HUB_CLASS_NAME_ALIAS), MP_ROM_PTR(&pb_type_ThisHub) },
     #endif
-    #ifdef PYBRICKS_HUB_CLASS_NAME_ALIAS2
-    { MP_ROM_QSTR(PYBRICKS_HUB_CLASS_NAME_ALIAS2), MP_ROM_PTR(&pb_type_ThisHub) },
+    #if PYBRICKS_HUB_VIRTUALHUB
+    { MP_ROM_QSTR(MP_QSTR_PrimeHub),              MP_ROM_PTR(&pb_type_ThisHub) },
+    { MP_ROM_QSTR(MP_QSTR_InventorHub),           MP_ROM_PTR(&pb_type_ThisHub) },
+    { MP_ROM_QSTR(MP_QSTR_EssentialHub),          MP_ROM_PTR(&pb_type_ThisHub) },
+    { MP_ROM_QSTR(MP_QSTR_TechnicHub),            MP_ROM_PTR(&pb_type_ThisHub) },
+    { MP_ROM_QSTR(MP_QSTR_CityHub),               MP_ROM_PTR(&pb_type_ThisHub) },
+    { MP_ROM_QSTR(MP_QSTR_MoveHub),               MP_ROM_PTR(&pb_type_ThisHub) },
     #endif
 };
 static MP_DEFINE_CONST_DICT(pb_module_hubs_globals, hubs_globals_table);
