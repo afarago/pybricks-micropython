@@ -56,9 +56,12 @@ uint32_t pdrv_rproc_virtual_get_button_state(void) {
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten.h>
+#include <pbsys/config.h>
+#include "../../sys/program_stop.h"
 EMSCRIPTEN_KEEPALIVE
 void lego_ghost_hub_buttons_set(uint32_t mask) {
     button_state = mask;
+    pbsys_program_stop_poll();
 }
 #endif
 

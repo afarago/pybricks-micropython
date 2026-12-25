@@ -15,7 +15,7 @@
 #define PBSYS_CONFIG_HOST_EVENT_OUT_SIZE            (512)
 #define PBSYS_CONFIG_HUB_TYPE_STR                   "Virtual Hub"
 #define PBSYS_CONFIG_HMI                            (1)
-#define PBSYS_CONFIG_HMI_STOP_BUTTON                (1 << 7) // center
+#define PBSYS_CONFIG_HMI_STOP_BUTTON                (1 << 5) // PBIO_BUTTON_CENTER
 #define PBSYS_CONFIG_HMI_VIRTUAL                    (1)
 #ifndef PBDRV_CONFIG_RUN_ON_CI
 #define PBSYS_CONFIG_HMI_LCD_UI_EV3                 (1)
