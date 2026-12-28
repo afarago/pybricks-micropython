@@ -76,7 +76,9 @@
 #define PYBRICKS_VM_HOOK_LOOP_EXTRA \
     do { \
         static uint32_t clock_last; \
+        extern void lego_ghost_hub_fast_exec_vm_tick(void); \
         extern uint32_t pbdrv_clock_get_ms(void); \
+        lego_ghost_hub_fast_exec_vm_tick(); \
         uint32_t clock_now = pbdrv_clock_get_ms(); \
         if (clock_last != clock_now) { \
             extern void pbio_os_request_poll(void); \

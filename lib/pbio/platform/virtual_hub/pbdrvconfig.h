@@ -50,6 +50,10 @@
 
 #define PBDRV_CONFIG_COUNTER                                (1)
 
+#define PBDRV_CONFIG_LED                                    (1)
+#define PBDRV_CONFIG_LED_NUM_DEV                            (1)
+#define PBDRV_CONFIG_LED_VIRTUAL                            (1)
+
 #define PBDRV_CONFIG_LED_ARRAY                              (1)
 #define PBDRV_CONFIG_LED_ARRAY_NUM_DEV                      (1)
 #define PBDRV_CONFIG_LED_ARRAY_VIRTUAL                      (1)

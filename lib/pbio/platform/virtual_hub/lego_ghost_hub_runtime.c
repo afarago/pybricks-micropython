@@ -41,6 +41,13 @@ void lego_ghost_hub_fast_exec_advance_ms(uint32_t ms) {
     synthetic_clock_ms += ms;
 }
 
+void lego_ghost_hub_fast_exec_vm_tick(void) {
+    if (!fast_exec_enabled) {
+        return;
+    }
+    synthetic_clock_ms += PBIO_CONFIG_CONTROL_LOOP_TIME_MS;
+}
+
 void lego_ghost_hub_set_fast_exec(bool enabled) {
     if (enabled) {
         seed_synthetic_clock();

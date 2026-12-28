@@ -188,6 +188,7 @@ static const pbio_color_light_funcs_t pbsys_status_light_funcs = {
 
 void pbsys_status_light_init(void) {
     // REVISIT: Light ids currently hard-coded.
+    pbsys_status_light_instance_main.user_color = PBIO_COLOR_NONE;
     pbdrv_led_get_dev(0, &pbsys_status_light_instance_main.led);
     pbio_color_light_init(pbsys_status_light_main, &pbsys_status_light_funcs);
     #if PBSYS_CONFIG_STATUS_LIGHT_BLUETOOTH
@@ -252,6 +253,17 @@ void pbsys_status_light_handle_status_change(void) {
         warning_pattern_state->indication = warning_indication;
         warning_pattern_state->pattern_index = warning_pattern_state->pattern_count = 0;
     }
+
+    // Update user-update permission immediately so short programs or calls in
+    // the first 50 ms poll window take effect right away.
+    bool main_has_system_indication =
+        warning_indication != PBSYS_STATUS_LIGHT_INDICATION_WARNING_NONE
+        #if !PBSYS_CONFIG_STATUS_LIGHT_BLUETOOTH
+        || usb_ble_indication != PBSYS_STATUS_LIGHT_INDICATION_NONE
+        #endif
+    ;
+    pbsys_status_light_instance_main.allow_user_update =
+        !main_has_system_indication && pbsys_status_test(PBIO_PYBRICKS_STATUS_USER_PROGRAM_RUNNING);
 }
 
 /**

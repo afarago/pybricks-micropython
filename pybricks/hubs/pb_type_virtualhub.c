@@ -93,8 +93,7 @@ static mp_obj_t hubs_VirtualHub_make_new(const mp_obj_type_t *type, size_t n_arg
     (void)top_side_in;
     (void)front_side_in;
     #endif
-    // FIXME: Implement lights.
-    // self->light = common_ColorLight_internal_obj_new(pbsys_status_light_main);
+    self->light = common_ColorLight_internal_obj_new(pbsys_status_light_main);
     self->screen = pb_type_Image_display_obj_new();
     #if PYBRICKS_PY_COMMON_LIGHT_MATRIX
     {
@@ -121,7 +120,7 @@ static const pb_attr_dict_entry_t hubs_VirtualHub_attr_dict[] = {
     #if PYBRICKS_PY_COMMON_IMU
     PB_DEFINE_CONST_ATTR_RO(MP_QSTR_imu, hubs_VirtualHub_obj_t, imu),
     #endif
-    // PB_DEFINE_CONST_ATTR_RO(MP_QSTR_light, hubs_VirtualHub_obj_t, light),
+    PB_DEFINE_CONST_ATTR_RO(MP_QSTR_light, hubs_VirtualHub_obj_t, light),
     PB_DEFINE_CONST_ATTR_RO(MP_QSTR_screen, hubs_VirtualHub_obj_t, screen),
     PB_DEFINE_CONST_ATTR_RO(MP_QSTR_display, hubs_VirtualHub_obj_t, display),
     #if PYBRICKS_PY_COMMON_SPEAKER
